@@ -34,7 +34,7 @@ button{font:inherit;cursor:pointer}
 .floor{position:absolute;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%)}
 /* ---------- tap-to-place markers ---------- */
 #slotLayer{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
-.freeband,.strip,.slot{position:absolute;left:0;top:0}
+.freeband,.strip,.slot{position:absolute;left:0;top:0;transform-origin:0 0}
 .freeband{border:3px dashed rgba(255,200,61,.95);background:rgba(255,200,61,.16);border-radius:6px;pointer-events:none;display:flex;align-items:center;justify-content:center;
   font:900 34px system-ui,sans-serif;color:rgba(255,200,61,.95);animation:bandpulse 1s ease-in-out infinite alternate}
 @keyframes bandpulse{from{background:rgba(255,200,61,.10)}to{background:rgba(255,200,61,.28)}}
@@ -47,18 +47,19 @@ button{font:inherit;cursor:pointer}
 .ghostbin .face{opacity:.6;outline:2px solid rgba(255,200,61,.95)}
 body.placing .bin{pointer-events:none}
 body.placing #bar,body.placing #hint,body.placing #searchwrap,body.placing #results{display:none}
-#placebar{position:fixed;left:0;right:0;bottom:0;z-index:25;display:none;gap:10px;align-items:center;padding:12px 14px;padding-bottom:max(14px,env(safe-area-inset-bottom));
+#placebar{position:fixed;left:0;right:0;bottom:0;z-index:25;display:none;flex-direction:column;gap:10px;padding:12px 14px;padding-bottom:max(14px,env(safe-area-inset-bottom));
   background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.5)}
 body.placing #placebar{display:flex}
+#placebar .pbmain{display:flex;gap:10px;align-items:center}
+#pbUnits{display:flex;gap:8px}
+#pbUnits button{flex:1;border:0;border-radius:14px;padding:13px 4px;font-weight:800;font-size:17px;background:#e8edf3;color:var(--ink)}
+#pbUnits button.on{background:var(--accent);box-shadow:inset 0 0 0 3px #1c2430}
 #placebar .pt{flex:1;min-width:0}
 #placebar b{display:block;font-size:21px;line-height:1.15}
 #placebar small{display:block;color:#455;font-size:15px;margin-top:3px}
 #placebar .pb{flex:none;border:0;border-radius:14px;padding:12px 16px;font-weight:700;background:#e8edf3;color:var(--ink);font-size:17px;min-height:50px}
 #placebar .pb.alt{background:none;text-decoration:underline;padding:6px 8px;min-height:0;font-size:14px;color:#345;display:block;margin-top:2px}
 /* ---------- top bar ---------- */
-#demobar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#ffd84d;color:#222;border-radius:12px;padding:6px 8px 6px 14px;margin-bottom:8px;font-size:16px}
-#demobar[hidden]{display:none}
-#demobar button{background:#222;color:#fff;border:0;border-radius:9px;padding:9px 14px;font-size:16px;font-weight:700}
 #top{position:fixed;top:0;left:0;right:0;z-index:20;padding:10px 12px 22px;padding-top:max(10px,env(safe-area-inset-top));background:linear-gradient(rgba(10,16,24,.9),rgba(10,16,24,0))}
 #searchwrap{position:relative}
 #search{width:100%;font:600 22px system-ui;padding:15px 50px 15px 52px;border-radius:18px;border:3px solid transparent;outline:none;background:#fff;color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.35)}
@@ -66,7 +67,7 @@ body.placing #placebar{display:flex}
 #search:focus{border-color:var(--accent)}
 #magn{position:absolute;left:16px;top:50%;transform:translateY(-50%);font-size:24px;pointer-events:none}
 #clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:46px;height:46px;border:0;border-radius:50%;background:#e8edf3;font-size:22px;display:none}
-#chips{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+#chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;padding-bottom:2px}
 .chip{flex:none;border:0;border-radius:20px;padding:10px 16px;font-weight:700;background:rgba(255,255,255,.18);color:#fff;font-size:17px}
 .chip:active{background:rgba(255,255,255,.35)}
 .chip.slide{background:var(--accent);color:#1c2430}
@@ -136,7 +137,6 @@ textarea.field{min-height:150px;font-size:17px}
 <div id="stage"><div id="world"></div></div>
 
 <div id="top">
-  <div id="demobar" hidden><span>👀 <b>Demo</b>: sample bins only</span><button id="demoExit">Exit demo</button></div>
   <div id="searchwrap">
     <span id="magn">🔍</span>
     <input id="search" type="search" placeholder="What are you looking for?" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
@@ -149,7 +149,8 @@ textarea.field{min-height:150px;font-size:17px}
 <div id="zoom"><button id="up" aria-label="Up one shelf">▲</button><button id="down" aria-label="Down one shelf">▼</button><button id="zin" aria-label="Zoom in">＋</button><button id="zout" aria-label="Zoom out">－</button></div>
 <div id="hint">Drag ◀ ▶ to spin · ▲ ▼ to move up/down · Pinch to zoom</div>
 
-<div id="placebar"><div class="pt"><b id="pbName"></b><small><b style="display:inline;font-size:15px;color:#b07d00">Yellow space</b> = anywhere on the shelf &nbsp;·&nbsp; <b style="display:inline;font-size:15px;color:#2a9d46">⬆ Green</b> = on top of a stack</small></div><button class="pb" id="pbCancel">Cancel</button></div>
+<div id="placebar"><div class="pbmain"><div class="pt"><b id="pbName"></b><small><b style="display:inline;font-size:15px;color:#b07d00">Yellow</b> = anywhere on the shelf &nbsp;·&nbsp; <b style="display:inline;font-size:15px;color:#2a9d46">⬆ Green</b> = on top of a stack</small></div><button class="pb" id="pbCancel">Cancel</button></div>
+  <div id="pbUnits"></div></div>
 
 <div id="bar">
   <button class="primary" id="bNew"><span>➕</span>New bin</button>
@@ -168,8 +169,8 @@ textarea.field{min-height:150px;font-size:17px}
    units: [{name, shelves:[{name, stacks:[{x, ids:[binId,...bottom→top]}]}]}]   (x = left edge of the stack, px from the shelf's left end)
    bins : {id:{id,name,type,items:[text],photo}}
    ============================================================ */
-const DEMO=/[?&]demo=1/.test(location.search)||localStorage.getItem("garageParts.mode")==="demo";
-const KEY=DEMO?"garageParts.demo":"garageParts.v1";   // ?demo=1 uses separate storage so samples never mix with real data
+const KEY="garageParts.v1";
+localStorage.removeItem("garageParts.mode");   // the old separate "demo mode" no longer exists
 const TYPES={   // w = across the shelf, h = height, d = front-to-back (px; 100px = 1 ft)
   small :{label:"Small grey bin", w:80, h:44,d:110,body:"#cfdde8",lid:"#6e7681"},
   medium:{label:"Medium grey bin",w:92, h:56,d:190,body:"#cfdde8",lid:"#6e7681"},
@@ -179,12 +180,13 @@ const TYPES={   // w = across the shelf, h = height, d = front-to-back (px; 100p
 };
 const SHELF_NAMES=["Top shelf","2nd shelf","3rd shelf","Bottom shelf"];
 /* Scale: 1 foot = 100 px.  Units 1 & 2: 6 ft wide x 2 ft deep, standing front/back.  Unit 3: 4 ft wide, turned 90° so its open front faces away from them (to the left). */
-const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=60,UFB=10,MARG=12,BGAP=6;   // UFB = tiny gap between Unit 1 and the Unit 2 behind it; UGAP = gap to Unit 3
+const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=10,UFB=10,MARG=12,BGAP=6;   // UFB / UGAP = the tiny gaps between the units (Unit 1 | Unit 2 behind it | Unit 3 beside them)
 const UNIT_SPEC=[{len:600,rot:0},{len:600,rot:0},{len:400,rot:-90}];
 const specOf=ui=>UNIT_SPEC[ui]||UNIT_SPEC[0];
 function stackWof(S,ids){return Math.max(...ids.map(id=>TYPES[S.bins[id].type].w))}
 /* bring any saved data up to date: add missing units, turn old "ordered" stacks into positioned ones */
 function normalize(S){
+  if(S.sampleData){Object.values(S.bins).forEach(b=>{if(b.sample===undefined)b.sample=true});S.sampleData=false}
   while(S.units.length<UNIT_SPEC.length)S.units.push({name:"Unit "+(S.units.length+1),shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))});
   S.units.forEach(u=>u.shelves.forEach(sh=>{
     let cur=MARG;
@@ -199,7 +201,7 @@ function normalize(S){
 
 function sample(){
   const bins={};let n=0;
-  const mk=(name,type,items=[])=>{const id="b"+(++n);bins[id]={id,name,type,items,photo:null};return id};
+  const mk=(name,type,items=[])=>{const id="b"+(++n);bins[id]={id,name,type,items,photo:null,sample:true};return id};
   const u1=[
     [ [mk("Headlight Covers","small"),mk("E-Type 420 Universal","small")],
       [mk("Original A/C Parts","small"),mk("Heating & Vacuum","small")],
@@ -221,15 +223,20 @@ function sample(){
       {name:"Unit 1",shelves:u1.map((stacks,i)=>({name:SHELF_NAMES[i],stacks}))},
       {name:"Unit 2",shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))}
     ],
-    bins, sampleData:true, lastBackup:null
+    bins, sampleData:false, lastBackup:null
   };
 }
-function load(){try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.units&&s.bins?s:null}catch(e){return null}}
+function load(){
+  for(const k of [KEY,"garageParts.demo"]){   // "garageParts.demo" = where the old demo page kept its data
+    try{const s=JSON.parse(localStorage.getItem(k));if(s&&s.units&&s.bins)return s}catch(e){}
+  }
+  return null;
+}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast("Storage is full. Save a backup and remove a few photos.")}}
-function enterDemo(){localStorage.removeItem("garageParts.welcomedDemo");localStorage.removeItem("garageParts.demo");localStorage.setItem("garageParts.mode","demo");location.href=location.pathname}
-function exitDemo(){localStorage.removeItem("garageParts.mode");location.href=location.pathname}
+const hasSamples=()=>Object.values(state.bins).some(b=>b.sample);
+const touch=b=>{if(b)b.sample=false};   // once you edit a sample bin it counts as yours
 function blank(){return{units:[1,2,3].map(i=>({name:"Unit "+i,shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))})),bins:{},sampleData:false,lastBackup:null}}
-let state=normalize(load()||(DEMO?sample():blank()));
+let state=normalize(load()||sample());
 
 /* ============================================================
    HELPERS
@@ -418,7 +425,7 @@ function snap(){for(const k in cam)cam[k]=goal[k];applyCam()}
 const vw=()=>innerWidth, vh=()=>innerHeight;
 function viewFit(ui){
   const sheetOpen=$("#sheet").classList.contains("open");
-  const availH=vh()*(sheetOpen?.3:.62);
+  const availH=vh()*(sheetOpen?.3:(placing?.48:.62));
   const need=ui==null?(BB.x1-BB.x0)*.95:UNITS[ui].w;
   goal.zoom=clamp(Math.min(vw()*.92/need,availH/(4*SP+120)),.12,1.6);
   goal.tx=ui==null?(BB.x0+BB.x1)/2:UNITS[ui].x;goal.ty=2*SP-10;goal.tz=ui==null?ZMID:UNITS[ui].z;
@@ -538,9 +545,9 @@ function renderChips(){
 }
 $("#chips").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;
   if(b.dataset.u==="slide"){
-    slid=!slid;if(!placing){closeSheet()}else placeUi=slid?1:0;
+    slid=!slid;if(!placing){closeSheet()}else{placeUi=slid?1:0;renderPbUnits()}
     renderChips();renderScene();viewFit(slid?1:(placing?placeUi:null));return}
-  if(placing){placeUi=b.dataset.u==="all"?0:+b.dataset.u;renderSlots();refreshHL();viewFit(b.dataset.u==="all"?null:placeUi);return}
+  if(placing){placeUi=b.dataset.u==="all"?0:+b.dataset.u;renderPbUnits();renderSlots();refreshHL();viewFit(b.dataset.u==="all"?null:placeUi);return}
   closeSheet();viewFit(b.dataset.u==="all"?null:+b.dataset.u)};
 
 /* ============================================================
@@ -572,14 +579,14 @@ function addItems(){
   const inp=$("#addin"),b=state.bins[selId];if(!inp||!b)return;
   const parts=inp.value.split(/[\n,;]+/).map(s=>s.trim()).filter(Boolean);
   if(!parts.length)return;
-  b.items.push(...parts);save();renderSheet(true);runSearch($("#search").value);
+  touch(b);b.items.push(...parts);save();renderSheet(true);runSearch($("#search").value);
 }
 sheet.addEventListener("click",e=>{
   const bt=e.target.closest("[data-act]");if(!bt)return;
   const b=state.bins[selId],a=bt.dataset.act;
   if(a==="close")closeSheet();
   else if(a==="add")addItems();
-  else if(a==="del"){const i=+bt.dataset.i,[gone]=b.items.splice(i,1);save();renderSheet();runSearch($("#search").value);
+  else if(a==="del"){const i=+bt.dataset.i,[gone]=b.items.splice(i,1);touch(b);save();renderSheet();runSearch($("#search").value);
     toast(`Removed “${gone}”`,()=>{b.items.splice(i,0,gone);save();renderSheet();runSearch($("#search").value)})}
   else if(a==="photo")$("#photoin").click();
   else if(a==="move"){const mid=selId;pickSpot(mid,()=>{renderScene();selectBin(mid)},false)}
@@ -592,10 +599,10 @@ sheet.addEventListener("change",async e=>{
   const b=state.bins[selId];
   if(e.target.classList.contains("itemin")){
     const i=+e.target.dataset.i,v=e.target.value.trim();
-    if(v)b.items[i]=v;else b.items.splice(i,1);
+    touch(b);if(v)b.items[i]=v;else b.items.splice(i,1);
     save();renderSheet();runSearch($("#search").value);
   }else if(e.target.id==="photoin"&&e.target.files[0]){
-    b.photo=await shrink(e.target.files[0]);save();renderSheet();
+    touch(b);b.photo=await shrink(e.target.files[0]);save();renderSheet();
   }
 });
 function shrink(file,max=640){return new Promise(res=>{const img=new Image();img.onload=()=>{
@@ -628,7 +635,7 @@ function binForm(bin,done){
     const name=$("#fName").value.trim();if(!name){$("#fName").focus();return}
     if(isNew){const id=uid();state.bins[id]={id,name,type,items:[],photo:null};save();
       pickSpot(id,()=>{renderScene();selectBin(id)},true)}
-    else{bin.name=name;bin.type=type;save();closeModal();done&&done()}
+    else{touch(bin);bin.name=name;bin.type=type;save();closeModal();done&&done()}
   };
   setTimeout(()=>$("#fName").focus(),50);
 }
@@ -641,9 +648,15 @@ function pickSpot(id,done,isNew){
   document.body.classList.add("placing");
   $("#pbName").textContent=`Tap a space for “${state.bins[id].name}”`;
   $("#pbCancel").textContent=isNew?"Place it later":"Cancel";
+  renderPbUnits();
   $("#search").blur();
   renderScene();viewFit(slid?1:(vw()<700?0:null));
 }
+function renderPbUnits(){
+  $("#pbUnits").innerHTML=state.units.map((u,i)=>`<button data-i="${i}" class="${i===placeUi?"on":""}">${esc(u.name)}</button>`).join("");
+}
+$("#pbUnits").onclick=e=>{const b=e.target.closest("button");if(!b||!placing)return;
+  placeUi=+b.dataset.i;renderSlots();refreshHL();renderPbUnits();viewFit(placeUi)};
 function endPlacing(){placing=null;SLOTS=[];FREE=[];ghostEl=null;document.body.classList.remove("placing");slotLayer.innerHTML=""}
 function placeAt(s){
   if(!placing||!s)return;
@@ -681,9 +694,7 @@ $("#bBackup").onclick=()=>{
     <button class="btn block" id="sRestore">📂 Restore from a backup file</button>
     <button class="btn block" id="sImport">📝 Import a list of bins &amp; parts</button>
     <button class="btn block" id="sUnits">✏️ Rename the shelf units</button>
-    ${DEMO?`<button class="btn main block" id="sExitDemo">⬅️ Leave the demo, back to my inventory</button>`
-      :state.sampleData?`<button class="btn warn block" id="sFresh">🧹 Remove the sample bins and start fresh</button>`
-      :`<button class="btn block" id="sDemo">👀 Try the demo (sample bins)</button>`}
+    ${hasSamples()?`<button class="btn warn block" id="sFresh">🧹 Remove the sample bins</button>`:""}
     <input type="file" id="restoreIn" accept=".json,application/json" hidden>
     <button class="btn block" id="sClose" style="margin-top:18px">Close</button>`);
   $("#sClose").onclick=closeModal;
@@ -706,11 +717,10 @@ $("#bBackup").onclick=()=>{
       `<button class="btn main block" id="uSave">Save</button>`);
     $("#uSave").onclick=()=>{card.querySelectorAll(".field").forEach(f=>{state.units[+f.dataset.i].name=f.value.trim()||state.units[+f.dataset.i].name});save();closeModal();renderChips();renderScene()};
   };
-  const dx=$("#sExitDemo");if(dx)dx.onclick=exitDemo;
-  const dm=$("#sDemo");if(dm)dm.onclick=()=>{if(confirm("Open the demo with sample bins? Your own inventory is kept safe and waiting for you."))enterDemo()};
   const fr=$("#sFresh");if(fr)fr.onclick=()=>{
-    if(!confirm("Remove ALL the sample bins? Your shelf units stay, but empty."))return;
-    state.units.forEach(u=>u.shelves.forEach(s=>s.stacks=[]));state.bins={};state.sampleData=false;save();closeModal();renderScene();runSearch("");viewFit(null);toast("Fresh start ✔")};
+    if(!confirm("Remove the sample bins? Any bin you've added or edited yourself is kept."))return;
+    Object.values(state.bins).filter(b=>b.sample).forEach(b=>{removeFromShelves(state,b.id);delete state.bins[b.id]});
+    save();closeModal();renderScene();runSearch("");viewFit(null);toast("Sample bins removed ✔")};
 };
 function importForm(){
   openModal(`<h2>Import a list</h2>
@@ -735,18 +745,15 @@ function importForm(){
    START
    ============================================================ */
 renderChips();renderScene();
-if(DEMO){$("#demobar").hidden=false;$("#demoExit").onclick=exitDemo}
 (function start(){
   viewFit(vw()<700?0:null);applyCam();
-  const WKEY=DEMO?"garageParts.welcomedDemo":"garageParts.welcomed";
+  const WKEY="garageParts.welcomed";
   if(!localStorage.getItem(WKEY)){
     openModal(`<h2>Welcome 👋</h2>
       <p style="font-size:20px">This is your garage shelf, in 3D.</p>
       <p style="font-size:19px">🔍 <b>Type a part</b> at the top and its bin lights up.<br>👆 <b>Tap a bin</b> to open it and see what's inside.<br>↔️ <b>Drag</b> to spin the shelf, <b>pinch</b> (or the ＋ − buttons) to zoom.<br>📦 <b>Move this bin</b> inside any bin to put it somewhere else.</p>
-      ${state.sampleData?'<p style="font-size:15px">The bins you see right now are <b>sample bins</b>, just to try it out.</p>':'<p style="font-size:19px">The shelves are empty. Tap <b>➕ New bin</b> to add your first one.</p>'}
-      <button class="btn main block" id="wOk">Let's go</button>
-      ${DEMO?"":'<button class="btn block" id="wDemo">👀 Just look around first (demo)</button>'}`);
-    const wd=$("#wDemo");if(wd)wd.onclick=enterDemo;
+      ${hasSamples()?'<p style="font-size:16px">The bins you see right now are <b>samples</b> to play with. When you\'re ready, tap <b>Backup → Remove the sample bins</b>.</p>':'<p style="font-size:19px">The shelves are empty. Tap <b>➕ New bin</b> to add your first one.</p>'}
+      <button class="btn main block" id="wOk">Let's go</button>`);
     $("#wOk").onclick=()=>{localStorage.setItem(WKEY,"1");closeModal()};
   }
 })();
