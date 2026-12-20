@@ -71,6 +71,9 @@ body.placing #placebar{display:flex}
 .chip{flex:none;border:0;border-radius:20px;padding:10px 16px;font-weight:700;background:rgba(255,255,255,.18);color:#fff;font-size:17px}
 .chip:active{background:rgba(255,255,255,.35)}
 .chip.slide{background:var(--accent);color:#1c2430}
+.cloudbox{margin-top:14px;padding:12px 14px;background:#eef3fb;border-radius:14px}
+.cloudbox h3{margin:0 0 4px;font-size:20px}
+.cloudbox p{margin:4px 0 8px;font-size:16px}
 #results{display:none;margin-top:10px;max-height:52vh;overflow-y:auto;background:#fff;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 .res{display:block;width:100%;text-align:left;border:0;background:none;padding:12px 16px;border-bottom:1px solid #e6ebf1}
 .res:last-child{border-bottom:0}.res:active{background:#fff3cf}
@@ -149,7 +152,7 @@ textarea.field{min-height:150px;font-size:17px}
 <div id="zoom"><button id="up" aria-label="Up one shelf">▲</button><button id="down" aria-label="Down one shelf">▼</button><button id="zin" aria-label="Zoom in">＋</button><button id="zout" aria-label="Zoom out">－</button></div>
 <div id="hint">Drag ◀ ▶ to spin · ▲ ▼ to move up/down · Pinch to zoom</div>
 
-<div id="placebar"><div class="pbmain"><div class="pt"><b id="pbName"></b><small><b style="display:inline;font-size:15px;color:#b07d00">Yellow</b> = anywhere on the shelf &nbsp;·&nbsp; <b style="display:inline;font-size:15px;color:#2a9d46">⬆ Green</b> = on top of a stack</small></div><button class="pb" id="pbCancel">Cancel</button></div>
+<div id="placebar"><div class="pbmain"><div class="pt"><b id="pbName"></b><small>Spin the view to face a shelf &nbsp;·&nbsp; <b style="display:inline;font-size:15px;color:#b07d00">Yellow</b> = anywhere &nbsp;·&nbsp; <b style="display:inline;font-size:15px;color:#2a9d46">⬆ Green</b> = on top of a stack</small></div><button class="pb" id="pbCancel">Cancel</button></div>
   <div id="pbUnits"></div></div>
 
 <div id="bar">
@@ -162,6 +165,17 @@ textarea.field{min-height:150px;font-size:17px}
 <div id="modal"><div class="card" id="card"></div></div>
 <div id="toast"></div>
 
+<script>
+/* To share one inventory between phones, paste your Firebase web-app settings here (see the setup steps). Leave null to keep everything on each phone. */
+window.FIREBASE_CONFIG={
+  apiKey:"AIzaSyCd-bf7bQISQZPvXUxNhtX07eioXb-Vt8U",
+  authDomain:"garage-parts-9e06f.firebaseapp.com",
+  projectId:"garage-parts-9e06f",
+  storageBucket:"garage-parts-9e06f.firebasestorage.app",
+  messagingSenderId:"620112462318",
+  appId:"1:620112462318:web:f5aba2cfc237d4426b8eff"
+};
+</script>
 <script>
 "use strict";
 /* ============================================================
@@ -192,7 +206,7 @@ function normalize(S){
     let cur=MARG;
     sh.stacks=sh.stacks.map(st=>{
       if(Array.isArray(st)){const ids=st.filter(id=>S.bins[id]);if(!ids.length)return null;const o={x:cur,ids};cur+=stackWof(S,ids)+2;return o}
-      st.ids=(st.ids||[]).filter(id=>S.bins[id]);if(!st.ids.length)return null;cur=st.x+stackWof(S,st.ids)+BGAP;return st;
+      st.ids=st.ids||[];if(!st.ids.length)return null;return st;
     }).filter(Boolean);
     sh.stacks.sort((a,b)=>a.x-b.x);
   }));
@@ -232,7 +246,8 @@ function load(){
   }
   return null;
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast("Storage is full. Save a backup and remove a few photos.")}}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast("Storage is full. Save a backup and remove a few photos.")}}
+function save(){saveLocal();cloudDirty()}
 const hasSamples=()=>Object.values(state.bins).some(b=>b.sample);
 const touch=b=>{if(b)b.sample=false};   // once you edit a sample bin it counts as yours
 function blank(){return{units:[1,2,3].map(i=>({name:"Unit "+i,shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))})),bins:{},sampleData:false,lastBackup:null}}
@@ -278,8 +293,8 @@ const world=$("#world"),stage=$("#stage");
 let viewUi=null;
 let L={},UNITS=[],TOTAL=1000,SLOTS=[],FREE=[],BB={x0:-300,x1:300,z0:-360,z1:100},ghostEl=null;
 let slid=false;   // true = Unit 1 is slid sideways out of the way so Unit 2 (behind it) can be reached
-let placing=null,placeUi=0;   // placing = {id,done,isNew} while the user is choosing a spot by tapping the 3D shelf
-const stacksOf=sh=>placing?sh.stacks.map(st=>({x:st.x,ids:st.ids.filter(i=>i!==placing.id)})).filter(st=>st.ids.length):sh.stacks;
+let placing=null,placeUnits=new Set(),placeKey="";   // placing = {id,done,isNew} while the user is choosing a spot by tapping the 3D shelf
+const stacksOf=sh=>sh.stacks.map(st=>({x:st.x,ids:st.ids.filter(i=>state.bins[i]&&!(placing&&i===placing.id))})).filter(st=>st.ids.length);   // a view: skips bins not known yet (while syncing) and the one being placed
 const binEls=new Map();
 
 function makeBox(w,h,d,cx,cy,cz,c,opt={}){
@@ -326,7 +341,7 @@ function layout(){
         const sw=stackW(st);let bottom=base;
         st.ids.forEach(id=>{const t=TYPES[state.bins[id].type],p=map(st.x+sw/2,UD/2-6-t.d/2);
           L[id]={cx:p.x,cy:bottom-t.h/2,cz:p.z,w:t.w,h:t.h,d:t.d,ui,rot};bottom-=t.h});
-        if(placing){const p=map(st.x+sw/2,UD/2-2);SLOTS.push({ui,si:k,p:pi,x:p.x,y:bottom,z:p.z,rot,w:sw})}
+        if(placing){const p=map(st.x+sw/2,UD/2-2);SLOTS.push({ui,si:k,sx:st.x,x:p.x,y:bottom,z:p.z,rot,w:sw})}
       });
       if(placing){   /* the empty stretches of this shelf where the bin would fit */
         const addFree=(a,b)=>{if(b-a>=pt.w)FREE.push({ui,si:k,a,b,rot,y:base,map})};
@@ -378,7 +393,7 @@ function renderScene(){
   }
   /* bins removed from shelves but still in data */
   for(const [id,el] of binEls)if(!L[id]){el.remove();binEls.delete(id)}
-  renderSlots();
+  if(placing)syncPlaceUnits(true);else renderSlots();
   refreshHL();
 }
 /* ---------- tap-to-place spaces ---------- */
@@ -388,10 +403,10 @@ function renderSlots(){
   slotLayer.innerHTML="";ghostEl=null;if(!placing)return;
   const pt=TYPES[state.bins[placing.id].type],H=pt.h+8;
   const put=(el,p,y,rot,anchor)=>{el.style.transform=`translate3d(${p.x}px,${y}px,${p.z}px) rotateY(${rot}deg) translate(-50%,-100%)`;slotLayer.appendChild(el)};
-  SLOTS.forEach((s,i)=>{if(s.ui!==placeUi)return;     /* the top of each stack */
+  SLOTS.forEach((s,i)=>{if(!placeUnits.has(s.ui))return;     /* the top of each stack */
     const el=document.createElement("div");el.className="slot top";el.dataset.slot=i;el.textContent="⬆";
     el.style.width=s.w+"px";el.style.height=pt.h+"px";put(el,{x:s.x,z:s.z},s.y-4,s.rot)});
-  FREE.forEach((f,fi)=>{if(f.ui!==placeUi)return;     /* empty stretches of shelf */
+  FREE.forEach((f,fi)=>{if(!placeUnits.has(f.ui))return;     /* empty stretches of shelf */
     const band=document.createElement("div");band.className="freeband";band.textContent="＋";
     band.style.width=(f.b-f.a)+"px";band.style.height=H+"px";put(band,f.map((f.a+f.b)/2,UD/2-3),f.y-2,f.rot);
     for(let r=f.a;r<f.b-.5;r+=STEP){const e=Math.min(f.b,r+STEP),rc=(r+e)/2;
@@ -414,7 +429,7 @@ stage.addEventListener("pointermove",aimGhost);stage.addEventListener("pointerdo
 const cam={rx:-34,ry:-40,zoom:.25,tx:0,ty:2*SP,tz:0};
 const goal={rx:-14,ry:-14,zoom:.5,tx:0,ty:2*SP,tz:0};
 const rad=d=>d*Math.PI/180;
-function applyCam(){world.style.transform=`scale(${cam.zoom}) rotateX(${cam.rx}deg) rotateY(${cam.ry}deg) translate3d(${-cam.tx}px,${-cam.ty}px,${-cam.tz}px)`}
+function applyCam(){if(placing)syncPlaceUnits();world.style.transform=`scale(${cam.zoom}) rotateX(${cam.rx}deg) rotateY(${cam.ry}deg) translate3d(${-cam.tx}px,${-cam.ty}px,${-cam.tz}px)`}
 (function tick(){
   let moving=false;
   for(const k in cam){const d=goal[k]-cam[k];if(Math.abs(d)>(k==="zoom"?.0005:.02)){cam[k]+=d*.12;moving=true}else cam[k]=goal[k]}
@@ -473,7 +488,7 @@ function endPtr(e,cancel){
     const el=document.elementFromPoint(e.clientX,e.clientY);
     if(placing){const sl=el&&el.closest&&el.closest("[data-slot],[data-f]");
       if(sl&&sl.dataset.f!==undefined){const f=FREE[+sl.dataset.f];placeAt({kind:"free",ui:f.ui,si:f.si,x:freeCenter(f,+sl.dataset.c)-TYPES[state.bins[placing.id].type].w/2})}
-      else if(sl){const q=SLOTS[+sl.dataset.slot];placeAt({kind:"top",ui:q.ui,si:q.si,p:q.p})}
+      else if(sl){const q=SLOTS[+sl.dataset.slot];placeAt({kind:"top",ui:q.ui,si:q.si,sx:q.sx})}
       return}
     const b=el&&el.closest&&el.closest("[data-bin]");
     if(b)selectBin(b.dataset.bin);
@@ -493,7 +508,7 @@ let selId=null,hits=new Set(),query="";
 function refreshHL(){
   stage.classList.toggle("searching",hits.size>0||(query&&true));
   /* when working on Unit 2, fade Unit 1 which stands in front of it */
-  const focus=placing?placeUi:selId&&L[selId]?L[selId].ui:(viewUi==null?-1:viewUi);
+  const focus=placing?-1:selId&&L[selId]?L[selId].ui:(viewUi==null?-1:viewUi);
   const blocks=ui=>focus===1&&ui===0&&!slid&&(!!selId||!!placing);
   binEls.forEach((el,id)=>{el.classList.toggle("hl",!placing&&(hits.has(id)||id===selId));
     el.classList.toggle("ghost",!!L[id]&&blocks(L[id].ui))});
@@ -545,9 +560,9 @@ function renderChips(){
 }
 $("#chips").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;
   if(b.dataset.u==="slide"){
-    slid=!slid;if(!placing){closeSheet()}else{placeUi=slid?1:0;renderPbUnits()}
-    renderChips();renderScene();viewFit(slid?1:(placing?placeUi:null));return}
-  if(placing){placeUi=b.dataset.u==="all"?0:+b.dataset.u;renderPbUnits();renderSlots();refreshHL();viewFit(b.dataset.u==="all"?null:placeUi);return}
+    slid=!slid;if(!placing)closeSheet();
+    renderChips();renderScene();viewFit(slid?1:null);return}
+  if(placing){if(b.dataset.u==="all")viewFit(null);else lookAtUnit(+b.dataset.u);return}
   closeSheet();viewFit(b.dataset.u==="all"?null:+b.dataset.u)};
 
 /* ============================================================
@@ -644,7 +659,7 @@ $("#bNew").onclick=()=>{closeSheet();binForm(null)};
 /* where does it go? — tap a glowing marker right on the 3D shelf */
 function pickSpot(id,done,isNew){
   closeModal();closeSheet();
-  placing={id,done,isNew};placeUi=slid?1:0;
+  placing={id,done,isNew};placeUnits=new Set();placeKey="";
   document.body.classList.add("placing");
   $("#pbName").textContent=`Tap a space for “${state.bins[id].name}”`;
   $("#pbCancel").textContent=isNew?"Place it later":"Cancel";
@@ -652,18 +667,28 @@ function pickSpot(id,done,isNew){
   $("#search").blur();
   renderScene();viewFit(slid?1:(vw()<700?0:null));
 }
-function renderPbUnits(){
-  $("#pbUnits").innerHTML=state.units.map((u,i)=>`<button data-i="${i}" class="${i===placeUi?"on":""}">${esc(u.name)}</button>`).join("");
+/* The spaces to tap show up on whichever shelf units the camera is facing, so just spin the view. */
+function activeUnits(){
+  return state.units.map((u,i)=>i).filter(i=>Math.cos(rad(UNITS[i].rot+cam.ry))>.3&&!(i===1&&!slid));   // Unit 2 hides behind Unit 1 until Unit 1 is slid aside
 }
-$("#pbUnits").onclick=e=>{const b=e.target.closest("button");if(!b||!placing)return;
-  placeUi=+b.dataset.i;renderSlots();refreshHL();renderPbUnits();viewFit(placeUi)};
-function endPlacing(){placing=null;SLOTS=[];FREE=[];ghostEl=null;document.body.classList.remove("placing");slotLayer.innerHTML=""}
+function syncPlaceUnits(force){
+  if(!placing)return;
+  const a=activeUnits(),k=a.join();
+  if(k===placeKey&&!force)return;
+  placeKey=k;placeUnits=new Set(a);renderSlots();refreshHL();renderPbUnits();
+}
+function lookAtUnit(i){if(i===1&&!slid){slid=true;renderChips();renderScene()}viewFit(i)}
+function renderPbUnits(){
+  $("#pbUnits").innerHTML=state.units.map((u,i)=>`<button data-i="${i}" class="${placeUnits.has(i)?"on":""}">${esc(u.name)}</button>`).join("");
+}
+$("#pbUnits").onclick=e=>{const b=e.target.closest("button");if(!b||!placing)return;lookAtUnit(+b.dataset.i)};
+function endPlacing(){placing=null;placeUnits=new Set();placeKey="";SLOTS=[];FREE=[];ghostEl=null;document.body.classList.remove("placing");slotLayer.innerHTML=""}
 function placeAt(s){
   if(!placing||!s)return;
   const {id,done,isNew}=placing,before=JSON.stringify(state.units);
   removeFromShelves(state,id);
   const sh=state.units[s.ui].shelves[s.si];
-  if(s.kind==="free"){sh.stacks.push({x:s.x,ids:[id]});sh.stacks.sort((a,b)=>a.x-b.x)}else sh.stacks[s.p].ids.push(id);
+  if(s.kind==="free"){sh.stacks.push({x:s.x,ids:[id]});sh.stacks.sort((a,b)=>a.x-b.x)}else{const t=sh.stacks.find(st=>st.x===s.sx);if(t)t.ids.push(id);else sh.stacks.push({x:s.sx,ids:[id]})}
   save();endPlacing();renderScene();done&&done();
   toast(isNew?"Placed ✔":"Moved ✔",()=>{state.units=JSON.parse(before);save();renderScene();
     if(selId&&state.bins[selId]){renderSheet();flyToBin(selId)}else if(!where(id))closeSheet()});
@@ -694,10 +719,12 @@ $("#bBackup").onclick=()=>{
     <button class="btn block" id="sRestore">📂 Restore from a backup file</button>
     <button class="btn block" id="sImport">📝 Import a list of bins &amp; parts</button>
     <button class="btn block" id="sUnits">✏️ Rename the shelf units</button>
+    <div class="cloudbox"><h3>☁️ Shared inventory</h3><p id="cloudLine">${cloudLineHtml()}</p>${cloudButtons()}</div>
     ${hasSamples()?`<button class="btn warn block" id="sFresh">🧹 Remove the sample bins</button>`:""}
     <input type="file" id="restoreIn" accept=".json,application/json" hidden>
     <button class="btn block" id="sClose" style="margin-top:18px">Close</button>`);
   $("#sClose").onclick=closeModal;
+  wireCloudButtons();
   $("#sBackup").onclick=()=>{
     state.lastBackup=Date.now();save();
     const blob=new Blob([JSON.stringify(state)],{type:"application/json"}),a=document.createElement("a");
@@ -707,7 +734,7 @@ $("#bBackup").onclick=()=>{
   $("#restoreIn").onchange=async e=>{
     const f=e.target.files[0];if(!f)return;
     try{const d=JSON.parse(await f.text());if(!d.units||!d.bins)throw 0;
-      if(!confirm("Replace everything on this phone with the backup?"))return;
+      if(!confirm(cloud.code?"Replace everything with the backup? This also replaces the SHARED inventory for everyone.":"Replace everything on this phone with the backup?"))return;
       state=normalize(d);save();closeModal();renderChips();renderScene();runSearch("");viewFit(null);toast("Backup restored ✔")}
     catch(_){alert("That doesn't look like a backup file from this app.")}
   };
@@ -741,6 +768,151 @@ function importForm(){
   };
 }
 
+
+/* ============================================================
+   SHARED INVENTORY (optional) — keeps every phone in step through a Firestore database.
+   The app works fully without it. Each shelf unit, bin and bin photo is its own small document.
+   ============================================================ */
+const CODEKEY="garageParts.code",SYNCKEY="garageParts.sync",KINDS=["unit","bin","photo"];
+const cloud={booted:false,conn:null,code:null,ready:false,hasSynced:false,status:"off",msg:"",timer:null,r:{unit:{},bin:{},photo:{}},S:{unit:{},bin:{},photo:{}}};
+const emptyDocs=()=>({unit:{},bin:{},photo:{}});
+const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==="object"&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,key)=>(o[key]=x[key],o),{}):x);
+const hashMemo=new Map();
+function hashStr(s,id){const m=id&&hashMemo.get(id);if(m&&m.s===s)return m.h;let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;h=s.length+":"+h;if(id)hashMemo.set(id,{s,h});return h}
+const binDoc=b=>({name:b.name,type:b.type,items:b.items||[],sample:!!b.sample,hasPhoto:!!b.photo});
+function localDocs(){
+  const o=emptyDocs();
+  state.units.forEach((u,i)=>o.unit[i]=canon(u));
+  for(const id in state.bins){const b=state.bins[id];o.bin[id]=canon(binDoc(b));if(b.photo)o.photo[id]=hashStr(b.photo,id)}
+  return o;
+}
+function remoteDocs(){
+  const o=emptyDocs(),r=cloud.r;
+  for(const id in r.unit)o.unit[id]=canon(r.unit[id]);
+  for(const id in r.bin)o.bin[id]=canon(r.bin[id]);
+  for(const id in r.photo)o.photo[id]=hashStr(r.photo[id].data,"r"+id);
+  return o;
+}
+function payload(kind,id){
+  if(kind==="unit")return JSON.parse(JSON.stringify(state.units[+id]));
+  if(kind==="bin")return binDoc(state.bins[id]);
+  return {data:state.bins[id].photo};
+}
+function applyDoc(kind,id,data){
+  if(kind==="unit"){if(data&&/^[0-2]$/.test(id))state.units[+id]=data}
+  else if(kind==="bin"){
+    if(!data){delete state.bins[id];return}
+    const old=state.bins[id],ph=cloud.r.photo[id];
+    state.bins[id]={id,name:data.name,type:TYPES[data.type]?data.type:"medium",items:data.items||[],sample:!!data.sample,
+      photo:data.hasPhoto?((ph&&ph.data)||(old&&old.photo)||null):null};
+  }else{const b=state.bins[id];if(b)b.photo=data?data.data:null}
+}
+function setS(kind,id,v){if(v==null)delete cloud.S[kind][id];else cloud.S[kind][id]=v}
+function persistSync(){try{localStorage.setItem(SYNCKEY,JSON.stringify({code:cloud.code,S:cloud.S}))}catch(e){}}
+function sendOps(ops){
+  ops.forEach(({kind,id,del})=>{
+    const p=del?cloud.conn.del(kind,id):cloud.conn.put(kind,id,payload(kind,id));
+    Promise.resolve(p).catch(e=>{setStatus("error",(e&&e.code)||String(e));cloud.S[kind][id]="~retry"})   // forgotten, so the next change tries again
+  });
+}
+/* first contact: three-way merge of this phone, the shared copy, and what we last agreed on */
+function reconcile(){
+  const R=remoteDocs();
+  const cloudHasData=Object.keys(R.unit).length+Object.keys(R.bin).length>0;
+  if(!cloud.hasSynced&&cloudHasData&&!Object.values(state.bins).some(b=>!b.sample))state=normalize(blank());   // untouched samples never get mixed into a shared inventory
+  const Lc=localDocs(),ops=[];
+  for(const kind of KINDS){
+    const ids=new Set([...Object.keys(Lc[kind]),...Object.keys(R[kind]),...Object.keys(cloud.S[kind])]);
+    for(const id of ids){
+      const l=Lc[kind][id]??null,r=R[kind][id]??null,s=cloud.S[kind][id]??null;
+      if(l===r){}
+      else if(r===s)ops.push({kind,id,del:l===null});             // only this phone changed it: send it
+      else applyDoc(kind,id,cloud.r[kind][id]||null);           // the shared copy changed (or both did): shared copy wins
+      if(!(l!==r&&r===s))setS(kind,id,r);else setS(kind,id,l);
+    }
+  }
+  normalize(state);
+  cloud.ready=true;cloud.hasSynced=true;
+  sendOps(ops);persistSync();refreshAfterRemote();setStatus("live");
+  if(cloudHasData&&!ops.length&&Object.keys(Lc.bin).length===0)toast("Connected to the shared inventory ✔");
+}
+function onCloudChange({kind,id,data,local}){
+  if(data)cloud.r[kind][id]=data;else delete cloud.r[kind][id];
+  if(!cloud.ready||local)return;
+  const R=data?(kind==="photo"?hashStr(data.data,"r"+id):canon(data)):null;
+  const L=localDocs()[kind][id]??null;
+  if(L!==R){applyDoc(kind,id,data||null);if(kind==="unit")normalize(state);scheduleRefresh()}
+  setS(kind,id,R);persistSync();
+}
+function pushDiff(){
+  if(!cloud.conn||!cloud.ready)return;
+  const Lc=localDocs(),ops=[];
+  for(const kind of KINDS){
+    const ids=new Set([...Object.keys(Lc[kind]),...Object.keys(cloud.S[kind])]);
+    for(const id of ids){const l=Lc[kind][id]??null,s=cloud.S[kind][id]??null;if(l!==s){ops.push({kind,id,del:l===null});setS(kind,id,l)}}
+  }
+  if(ops.length){sendOps(ops);persistSync()}
+}
+function cloudDirty(){if(cloud.conn&&cloud.ready){clearTimeout(cloud.timer);cloud.timer=setTimeout(pushDiff,350)}}
+let refreshTimer;
+function scheduleRefresh(){clearTimeout(refreshTimer);refreshTimer=setTimeout(refreshAfterRemote,60)}
+function refreshAfterRemote(){
+  saveLocal();renderChips();renderScene();runSearch($("#search").value);
+  if(sheet.classList.contains("open")){
+    if(!state.bins[selId])closeSheet();else if(!sheet.contains(document.activeElement))renderSheet();
+  }
+}
+function cloudConnect(code){
+  if(cloud.conn){try{cloud.conn.close()}catch(e){}}
+  cloud.code=code;cloud.ready=false;cloud.r=emptyDocs();cloud.S=emptyDocs();cloud.hasSynced=false;
+  try{const p=JSON.parse(localStorage.getItem(SYNCKEY)||"null");if(p&&p.code===code&&p.S){cloud.S=p.S;cloud.hasSynced=true}}catch(e){}
+  setStatus("connecting");
+  try{cloud.conn=window.cloudT.connect(code,{change:onCloudChange,ready:reconcile,status:setStatus})}
+  catch(e){setStatus("error",String(e&&e.message||e))}
+}
+function cloudDisconnect(){
+  if(cloud.conn){try{cloud.conn.close()}catch(e){}}
+  cloud.conn=null;cloud.code=null;cloud.ready=false;
+  localStorage.removeItem(CODEKEY);localStorage.removeItem(SYNCKEY);setStatus("off");
+}
+function setStatus(st,msg){
+  cloud.status=st;cloud.msg=msg||"";
+  const sp=document.querySelector("#bBackup span");if(sp)sp.textContent={live:"☁️",connecting:"⏳",error:"⚠️"}[st]||"⚙️";
+  const l=$("#cloudLine");if(l)l.innerHTML=cloudLineHtml();
+}
+function cloudLineHtml(){
+  if(!window.cloudT)return "Sharing isn't set up in this copy of the app yet.";
+  if(!cloud.code)return "Not shared. This phone keeps its own inventory.";
+  return {live:"✔ Shared, and up to date.",connecting:"Connecting…",error:"⚠ Can't reach the shared inventory."+(cloud.msg?" <small>("+esc(cloud.msg)+")</small>":"")}[cloud.status]||"";
+}
+function cloudButtons(){
+  if(!window.cloudT)return "";
+  return cloud.code
+    ?`<button class="btn main block" id="cInvite">📨 Copy invite link for Dad</button><button class="btn block" id="cOff">Stop sharing on this phone</button>`
+    :`<button class="btn main block" id="cOn">☁️ Share this inventory</button><button class="btn block" id="cJoin">🔑 I have a code</button>`;
+}
+const newCode=()=>[...crypto.getRandomValues(new Uint8Array(24))].map(n=>"abcdefghijklmnopqrstuvwxyz0123456789"[n%36]).join("");
+function wireCloudButtons(){
+  const on=$("#cOn"),join=$("#cJoin"),inv=$("#cInvite"),off=$("#cOff");
+  if(on)on.onclick=()=>{const c=newCode();localStorage.setItem(CODEKEY,c);cloudConnect(c);closeModal();toast("Sharing is on. Open Backup again to copy the invite link.")};
+  if(join)join.onclick=()=>{const c=(prompt("Type or paste the sharing code:")||"").trim().toLowerCase();
+    if(!c)return;if(!/^[a-z0-9]{16,}$/.test(c)){alert("That doesn't look like a sharing code.");return}
+    localStorage.setItem(CODEKEY,c);cloudConnect(c);closeModal()};
+  if(inv)inv.onclick=async()=>{const link=location.origin+location.pathname+"#join="+cloud.code;
+    try{await navigator.clipboard.writeText(link);toast("Link copied. Send it to Dad.")}catch(e){prompt("Copy this link and send it to Dad:",link)}};
+  if(off)off.onclick=()=>{if(!confirm("Stop sharing on this phone? Your inventory stays on this phone, but it won't update with the shared one."))return;cloudDisconnect();closeModal()};
+}
+function cloudBoot(){
+  if(cloud.booted||!window.cloudT)return;cloud.booted=true;
+  let code=localStorage.getItem(CODEKEY);
+  const m=location.hash.match(/join=([a-z0-9]{16,})/i);
+  if(m){const c=m[1].toLowerCase();
+    if(!code){code=c;localStorage.setItem(CODEKEY,c)}
+    else if(code!==c&&confirm("Switch this phone to the shared inventory from this link?")){code=c;localStorage.setItem(CODEKEY,c);localStorage.removeItem(SYNCKEY)}}
+  if(code)cloudConnect(code);
+}
+addEventListener("cloud-ready",cloudBoot);
+
 /* ============================================================
    START
    ============================================================ */
@@ -748,16 +920,52 @@ renderChips();renderScene();
 (function start(){
   viewFit(vw()<700?0:null);applyCam();
   const WKEY="garageParts.welcomed";
+  const joining=/join=[a-z0-9]{16,}/i.test(location.hash)||!!localStorage.getItem("garageParts.code");
   if(!localStorage.getItem(WKEY)){
     openModal(`<h2>Welcome 👋</h2>
       <p style="font-size:20px">This is your garage shelf, in 3D.</p>
       <p style="font-size:19px">🔍 <b>Type a part</b> at the top and its bin lights up.<br>👆 <b>Tap a bin</b> to open it and see what's inside.<br>↔️ <b>Drag</b> to spin the shelf, <b>pinch</b> (or the ＋ − buttons) to zoom.<br>📦 <b>Move this bin</b> inside any bin to put it somewhere else.</p>
-      ${hasSamples()?'<p style="font-size:16px">The bins you see right now are <b>samples</b> to play with. When you\'re ready, tap <b>Backup → Remove the sample bins</b>.</p>':'<p style="font-size:19px">The shelves are empty. Tap <b>➕ New bin</b> to add your first one.</p>'}
+      ${joining?'<p style="font-size:19px">☁️ This is the <b>shared inventory</b>. When anyone adds or moves a bin, it shows up on everyone\'s phone.</p>':hasSamples()?'<p style="font-size:16px">The bins you see right now are <b>samples</b> to play with. When you\'re ready, tap <b>Backup → Remove the sample bins</b>.</p>':'<p style="font-size:19px">The shelves are empty. Tap <b>➕ New bin</b> to add your first one.</p>'}
       <button class="btn main block" id="wOk">Let's go</button>`);
     $("#wOk").onclick=()=>{localStorage.setItem(WKEY,"1");closeModal()};
   }
 })();
 addEventListener("resize",()=>{if(!sheet.classList.contains("open"))viewFit(null)});
+if(window.cloudT)cloudBoot();
+</script>
+
+<script type="module">
+/* Firebase transport. Only loads when FIREBASE_CONFIG is filled in; the app works without it. */
+const cfg=window.FIREBASE_CONFIG;
+if(cfg&&cfg.apiKey){
+  try{
+    const V="10.12.2",base="https://www.gstatic.com/firebasejs/"+V+"/";
+    const {initializeApp}=await import(base+"firebase-app.js");
+    const fs=await import(base+"firebase-firestore.js");
+    const app=initializeApp(cfg);
+    let db;
+    try{db=fs.initializeFirestore(app,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})}
+    catch(e){db=fs.getFirestore(app)}
+    const COL={unit:"units",bin:"bins",photo:"photos"},KIND=Object.fromEntries(Object.entries(COL).map(([k,v])=>[v,k]));
+    window.cloudT={
+      connect(code,cb){
+        const got={},unsubs=[];
+        Object.keys(KIND).forEach(col=>{
+          unsubs.push(fs.onSnapshot(fs.collection(db,"inventories",code,col),{includeMetadataChanges:true},snap=>{
+            snap.docChanges().forEach(ch=>cb.change({kind:KIND[col],id:ch.doc.id,data:ch.type==="removed"?null:ch.doc.data(),local:ch.doc.metadata.hasPendingWrites}));
+            if(!snap.metadata.fromCache&&!got[col]){got[col]=true;if(Object.keys(KIND).every(c=>got[c]))cb.ready()}
+          },err=>cb.status("error",err.code||String(err))));
+        });
+        return{
+          put:(kind,id,data)=>fs.setDoc(fs.doc(db,"inventories",code,COL[kind],id),data),
+          del:(kind,id)=>fs.deleteDoc(fs.doc(db,"inventories",code,COL[kind],id)),
+          close:()=>unsubs.forEach(u=>u())
+        };
+      }
+    };
+    window.dispatchEvent(new Event("cloud-ready"));
+  }catch(e){console.warn("Sharing is unavailable:",e)}
+}
 </script>
 </body>
 </html>
