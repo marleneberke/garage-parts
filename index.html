@@ -582,7 +582,7 @@ function renderSheet(focusAdd){
   sheet.innerHTML=`
   <div class="row"><h2>${esc(b.name)}</h2><button class="x" data-act="close" aria-label="Close">✕</button></div>
   <div class="loc">📍 ${esc(locText(b.id))}</div>
-  ${b.photo?`<img class="photo" data-act="zoom" src="${b.photo}" alt="Photo of bin contents"><div class="photohint">👆 Tap the photo to enlarge it</div><button class="btn block" data-act="photo">📷 Replace photo</button>`
+  ${b.photo?`<img class="photo" data-act="zoom" src="${b.photo}" alt="Photo of bin contents"><div class="photohint">👆 Tap the photo to enlarge it</div><button class="btn block" data-act="photo">📷 Replace photo</button><button class="btn block" data-act="delphoto">🗑️ Remove photo</button>`
            :`<button class="btn block" data-act="photo">📷 Add a photo of what's inside</button>`}
   <input type="file" id="photoin" accept="image/*" hidden>
   <h3>Parts in this bin (${b.items.length})</h3>
@@ -611,6 +611,8 @@ sheet.addEventListener("click",e=>{
     toast(`Removed “${gone}”`,()=>{b.items.splice(i,0,gone);save();renderSheet();runSearch($("#search").value)})}
   else if(a==="photo")$("#photoin").click();
   else if(a==="zoom")openPhoto(b.photo);
+  else if(a==="delphoto"){const old=b.photo;b.photo=null;touch(b);save();renderSheet();
+    toast("Photo removed",()=>{b.photo=old;touch(b);save();renderSheet()})}
   else if(a==="move"){const mid=selId;pickSpot(mid,()=>{renderScene();selectBin(mid)},false)}
   else if(a==="edit")binForm(b,()=>{renderScene();renderSheet();renderChips();});
   else if(a==="delbin"){if(confirm(`Delete the bin “${b.name}” and everything listed in it?`)){
