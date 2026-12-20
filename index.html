@@ -178,9 +178,9 @@ const TYPES={   // w = across the shelf, h = height, d = front-to-back (px; 100p
   box   :{label:"Cardboard box",  w:100,h:80,d:110,body:"#c9a46c",lid:"#d9b97f"}
 };
 const SHELF_NAMES=["Top shelf","2nd shelf","3rd shelf","Bottom shelf"];
-/* Scale: 1 foot = 100 px.  Units 1 & 2: 6 ft wide x 2 ft deep, standing front/back.  Unit 3: 4 ft wide, turned 90°, left of them. */
+/* Scale: 1 foot = 100 px.  Units 1 & 2: 6 ft wide x 2 ft deep, standing front/back.  Unit 3: 4 ft wide, turned 90° so its open front faces away from them (to the left). */
 const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=60,MARG=12,BGAP=6;
-const UNIT_SPEC=[{len:600,rot:0},{len:600,rot:0},{len:400,rot:90}];
+const UNIT_SPEC=[{len:600,rot:0},{len:600,rot:0},{len:400,rot:-90}];
 const specOf=ui=>UNIT_SPEC[ui]||UNIT_SPEC[0];
 function stackWof(S,ids){return Math.max(...ids.map(id=>TYPES[S.bins[id].type].w))}
 /* bring any saved data up to date: add missing units, turn old "ordered" stacks into positioned ones */
@@ -312,7 +312,7 @@ function layout(){
     const hx=rot?UD/2:len/2,hz=rot?len/2:UD/2;
     bx0=Math.min(bx0,cx-hx);bx1=Math.max(bx1,cx+hx);bz0=Math.min(bz0,cz-hz);bz1=Math.max(bz1,cz+hz);
     /* local spot on the shelf (u = along the shelf from its left end, v = out of its open front) -> world x/z */
-    const map=(r,lv)=>{const lu=r-len/2;return rot?{x:cx+lv,z:cz-lu}:{x:cx+lu,z:cz+lv}};
+    const map=(r,lv)=>{const lu=r-len/2;return rot>0?{x:cx+lv,z:cz-lu}:rot<0?{x:cx-lv,z:cz+lu}:{x:cx+lu,z:cz+lv}};
     u.shelves.forEach((sh,k)=>{
       const sts=stacksOf(sh),base=(k+1)*SP-PL/2;
       sts.forEach((st,pi)=>{
@@ -422,14 +422,14 @@ function viewFit(ui){
   const need=ui==null?(BB.x1-BB.x0)*.95:UNITS[ui].w;
   goal.zoom=clamp(Math.min(vw()*.92/need,availH/(4*SP+120)),.12,1.6);
   goal.tx=ui==null?(BB.x0+BB.x1)/2:UNITS[ui].x;goal.ty=2*SP-10;goal.tz=ui==null?ZMID:UNITS[ui].z;
-  goal.ry=ui==null?-24:(UNITS[ui].rot?-86:-12);goal.rx=-16;
+  goal.ry=ui==null?-24:(UNITS[ui].rot?-Math.sign(UNITS[ui].rot)*86:-12);goal.rx=-16;
   viewUi=ui;refreshHL();
 }
 function flyToBin(id){
   const l=L[id];if(!l)return;
   goal.tx=l.cx;goal.ty=l.cy;goal.tz=l.cz;
   goal.zoom=clamp(vw()*.34/l.w,.7,1.3);
-  goal.ry=l.rot?-86:clamp(goal.ry,-30,30);goal.rx=-16;
+  goal.ry=l.rot?-Math.sign(l.rot)*86:clamp(goal.ry,-30,30);goal.rx=-16;
 }
 /* gestures */
 const ptrs=new Map();let drag=null;
@@ -485,12 +485,12 @@ $("#zout").onclick=()=>goal.zoom=clamp(goal.zoom/1.35,.1,3.5);
 let selId=null,hits=new Set(),query="";
 function refreshHL(){
   stage.classList.toggle("searching",hits.size>0||(query&&true));
-  /* fade whatever stands between the camera and the unit you're working on (Unit 3 faces Units 1 & 2, so they get in its way) */
+  /* when working on Unit 2, fade Unit 1 which stands in front of it */
   const focus=placing?placeUi:selId&&L[selId]?L[selId].ui:(viewUi==null?-1:viewUi);
-  const blocks=ui=>focus===2?(ui===1||(ui===0&&!slid)):(focus===1&&ui===0&&!slid&&(!!selId||!!placing));
+  const blocks=ui=>focus===1&&ui===0&&!slid&&(!!selId||!!placing);
   binEls.forEach((el,id)=>{el.classList.toggle("hl",!placing&&(hits.has(id)||id===selId));
     el.classList.toggle("ghost",!!L[id]&&blocks(L[id].ui))});
-  unitFrames.forEach((fr,i)=>fr.classList.toggle("faded",focus===2&&blocks(i)));
+  unitFrames.forEach(fr=>fr.classList.remove("faded"));
 }
 const stem=w=>w.length>3&&w.endsWith("s")?w.slice(0,-1):w;
 const norm=s=>s.toLowerCase().replace(/[^a-z0-9./ ]+/g," ").split(/\s+/).filter(Boolean).map(stem);
