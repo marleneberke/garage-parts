@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Garage Parts">
+<title>Garage Parts Finder</title>
+<style>
+:root{--accent:#ffc83d;--ink:#1c2430;--blue:#2f6df6;--red:#d23b2e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:18px;color:var(--ink);
+  background:radial-gradient(ellipse at 50% 30%,#35465c 0%,#1a2432 60%,#0e1520 100%)}
+button{font:inherit;cursor:pointer}
+/* ---------- 3D stage ---------- */
+#stage{position:fixed;inset:0;perspective:1700px;touch-action:none;overflow:hidden;user-select:none;-webkit-user-select:none}
+#world{position:absolute;left:50%;top:50%;width:0;height:0;transform-style:preserve-3d;transition:top .45s ease}
+#stage.sheeted #world{top:27%}
+.box{position:absolute;transform-style:preserve-3d;transition:transform .8s cubic-bezier(.3,.9,.3,1)}
+.face{position:absolute;backface-visibility:hidden;-webkit-backface-visibility:hidden;border:1px solid rgba(0,0,0,.4);overflow:hidden}
+.face::before{content:"";position:absolute;inset:0;background:var(--sh,transparent);pointer-events:none}
+.face.side{--sh:rgba(0,0,0,.30)}.face.back{--sh:rgba(0,0,0,.45)}.face.top{--sh:rgba(255,255,255,.14)}.face.bottom{--sh:rgba(0,0,0,.6)}
+.static,.static *{pointer-events:none}
+.bin{cursor:pointer}
+.tape{position:absolute;left:6px;right:6px;top:14px;bottom:4px;background:#3b8cf0;color:#0b1b3a;font:600 12px/1.05 "Bradley Hand","Segoe Print","Comic Sans MS",cursive;
+  border-radius:2px;display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 1px 1px rgba(0,0,0,.3)}
+.tape span{display:block;width:100%;text-align:center;padding:1px 3px;overflow-wrap:anywhere}
+.bin.hl .face{box-shadow:0 0 0 3px var(--accent),0 0 26px 8px rgba(255,200,61,.85);animation:glow .9s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 0 3px var(--accent),0 0 10px 2px rgba(255,200,61,.6)}to{box-shadow:0 0 0 4px #fff,0 0 34px 12px rgba(255,200,61,1)}}
+#stage.searching .bin:not(.hl) .face{opacity:.18}
+.bin.ghost:not(.hl) .face{opacity:.14}
+.sign{position:absolute;color:#fff;font:800 44px/1 system-ui,sans-serif;text-shadow:0 3px 10px rgba(0,0,0,.6);white-space:nowrap;pointer-events:none;letter-spacing:.5px}
+.shelflabel{position:absolute;color:#cfe0f5;font:700 24px/1 system-ui,sans-serif;white-space:nowrap;pointer-events:none;opacity:.85}
+.floor{position:absolute;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%)}
+/* ---------- top bar ---------- */
+#top{position:fixed;top:0;left:0;right:0;z-index:20;padding:10px 12px 22px;padding-top:max(10px,env(safe-area-inset-top));background:linear-gradient(rgba(10,16,24,.9),rgba(10,16,24,0))}
+#searchwrap{position:relative}
+#search{width:100%;font:600 22px system-ui;padding:15px 50px 15px 52px;border-radius:18px;border:3px solid transparent;outline:none;background:#fff;color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.35)}
+#search::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+#search:focus{border-color:var(--accent)}
+#magn{position:absolute;left:16px;top:50%;transform:translateY(-50%);font-size:24px;pointer-events:none}
+#clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:46px;height:46px;border:0;border-radius:50%;background:#e8edf3;font-size:22px;display:none}
+#chips{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+.chip{flex:none;border:0;border-radius:20px;padding:10px 16px;font-weight:700;background:rgba(255,255,255,.18);color:#fff;font-size:17px}
+.chip:active{background:rgba(255,255,255,.35)}
+#results{display:none;margin-top:10px;max-height:52vh;overflow-y:auto;background:#fff;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.res{display:block;width:100%;text-align:left;border:0;background:none;padding:12px 16px;border-bottom:1px solid #e6ebf1}
+.res:last-child{border-bottom:0}.res:active{background:#fff3cf}
+.res b{font-size:20px;display:block}.res small{color:#566;font-size:15px;display:block;margin-top:2px}
+.res .binname{color:#2f6df6;font-weight:700}
+.empty{padding:16px;color:#566}
+/* zoom buttons */
+#zoom{position:fixed;right:12px;top:50%;transform:translateY(-50%);z-index:15;display:flex;flex-direction:column;gap:10px}
+#zoom button{width:54px;height:54px;border-radius:50%;border:0;background:rgba(255,255,255,.9);font-size:26px;font-weight:700;box-shadow:0 3px 10px rgba(0,0,0,.4)}
+/* bottom bar */
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:15;display:flex;gap:10px;padding:10px 12px;padding-bottom:max(12px,env(safe-area-inset-bottom));background:linear-gradient(rgba(10,16,24,0),rgba(10,16,24,.92))}
+#bar button{flex:1;min-height:60px;border:0;border-radius:16px;font-weight:800;font-size:17px;background:#fff;color:var(--ink);box-shadow:0 3px 10px rgba(0,0,0,.4)}
+#bar button.primary{background:var(--accent)}
+#bar button span{display:block;font-size:24px;line-height:1.1}
+#hint{position:fixed;left:0;right:0;bottom:92px;text-align:center;color:#b8c7da;font-size:15px;z-index:5;pointer-events:none}
+/* bottom sheet */
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-radius:24px 24px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.5);
+  max-height:62vh;overflow-y:auto;padding:14px 16px max(20px,env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .4s ease}
+#sheet.open{transform:none}
+#sheet h2{margin:0;font-size:26px;line-height:1.15;flex:1}
+#sheet .row{display:flex;gap:10px;align-items:flex-start}
+#sheet h3{margin:18px 0 8px;font-size:20px}
+.x{flex:none;width:48px;height:48px;border:0;border-radius:50%;background:#e8edf3;font-size:22px}
+.loc{margin:8px 0 10px;background:#fff3cf;border-radius:12px;padding:10px 12px;font-weight:600}
+.photo{width:100%;border-radius:14px;display:block;max-height:240px;object-fit:cover}
+.btn{border:0;border-radius:14px;padding:14px 16px;font-weight:700;background:#e8edf3;color:var(--ink);min-height:54px;font-size:18px}
+.btn.main{background:var(--blue);color:#fff}.btn.warn{background:#fde5e2;color:#a3221a}.btn.gold{background:var(--accent)}
+.btn.block{display:block;width:100%;margin-top:10px}
+ul.items{list-style:none;margin:0;padding:0}
+ul.items li{display:flex;gap:8px;margin-bottom:8px}
+.itemin{flex:1;min-width:0;font:inherit;font-size:19px;padding:12px;border:2px solid #d5dde7;border-radius:12px}
+.del{flex:none;width:50px;border:0;border-radius:12px;background:#fde5e2;color:#a3221a;font-size:22px}
+.addrow{display:flex;gap:8px;margin-top:6px}
+#addin{flex:1;min-width:0;font:inherit;font-size:19px;padding:13px;border:3px solid var(--blue);border-radius:12px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.btns .full{grid-column:1/-1}
+/* modal */
+#modal{position:fixed;inset:0;z-index:50;background:rgba(8,12,18,.7);display:none;align-items:flex-end;justify-content:center}
+#modal.open{display:flex}
+#modal .card{background:#fff;width:100%;max-width:640px;max-height:92vh;overflow-y:auto;border-radius:24px 24px 0 0;padding:16px 16px max(22px,env(safe-area-inset-bottom))}
+#modal h2{margin:0 0 4px;font-size:26px}
+#modal p{color:#455;margin:6px 0 12px}
+.field{width:100%;font:inherit;font-size:20px;padding:13px;border:3px solid #d5dde7;border-radius:12px;margin:4px 0 10px}
+textarea.field{min-height:150px;font-size:17px}
+.types{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.type{display:flex;align-items:center;gap:10px;border:3px solid #d5dde7;border-radius:14px;background:#fff;padding:10px;text-align:left;font-weight:600;font-size:16px}
+.type.sel{border-color:var(--blue);background:#eaf1ff}
+.sw{flex:none;width:34px;height:26px;border-radius:5px;border:1px solid #0004}
+.binrow{display:block;width:100%;text-align:left;border:0;background:#f3f6fa;border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.binrow b{font-size:19px}.binrow small{display:block;color:#566;margin-top:2px}
+/* mover */
+.shelfrow{margin:10px 0 4px;font-weight:800;color:#345}
+.lane{display:flex;gap:6px;overflow-x:auto;padding:4px 0 10px;align-items:stretch}
+.spot{flex:none;width:46px;min-height:70px;border:3px dashed #8aa;border-radius:12px;background:#f3f7fb;font-size:26px;font-weight:700;color:#468}
+.spot:active,.stackcard:active{background:#ffe9a6}
+.stackcard{flex:none;min-width:104px;max-width:150px;border:3px solid #9bb;border-radius:12px;background:#fff;padding:6px;display:flex;flex-direction:column;gap:4px;text-align:left}
+.mini{font-size:12px;font-weight:700;padding:4px 5px;border-radius:5px;line-height:1.1;overflow:hidden;max-height:2.4em}
+.ontop{font-size:12px;color:#468;font-weight:800;text-align:center}
+#toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:60;background:#111c;color:#fff;border-radius:14px;padding:12px 16px;display:none;max-width:90vw;align-items:center;gap:12px;backdrop-filter:blur(6px)}
+#toast button{border:0;background:var(--accent);border-radius:8px;padding:6px 12px;font-weight:800}
+</style>
+</head>
+<body>
+<div id="stage"><div id="world"></div></div>
+
+<div id="top">
+  <div id="searchwrap">
+    <span id="magn">🔍</span>
+    <input id="search" type="search" placeholder="What are you looking for?" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+    <button id="clear" aria-label="Clear search">✕</button>
+  </div>
+  <div id="chips"></div>
+  <div id="results"></div>
+</div>
+
+<div id="zoom"><button id="up" aria-label="Up one shelf">▲</button><button id="down" aria-label="Down one shelf">▼</button><button id="zin" aria-label="Zoom in">＋</button><button id="zout" aria-label="Zoom out">－</button></div>
+<div id="hint">Drag ◀ ▶ to spin · ▲ ▼ to move up/down · Pinch to zoom</div>
+
+<div id="bar">
+  <button class="primary" id="bNew"><span>➕</span>New bin</button>
+  <button id="bAll"><span>📋</span>All bins</button>
+  <button id="bBackup"><span>⚙️</span>Backup</button>
+</div>
+
+<div id="sheet"></div>
+<div id="modal"><div class="card" id="card"></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   DATA
+   units: [{name, shelves:[{name, stacks:[[binId,...bottom→top]]}]}]
+   bins : {id:{id,name,type,items:[text],photo}}
+   ============================================================ */
+const KEY=/[?&]demo=1/.test(location.search)?"garageParts.demo":"garageParts.v1";   // ?demo=1 uses separate storage so samples never mix with real data
+const TYPES={   // w = across the shelf, h = height, d = front-to-back (px; 100px = 1 ft)
+  small :{label:"Small grey bin", w:80, h:44,d:110,body:"#cfdde8",lid:"#6e7681"},
+  medium:{label:"Medium grey bin",w:92, h:56,d:190,body:"#cfdde8",lid:"#6e7681"},
+  hefty :{label:"Blue Hefty bin", w:104,h:56,d:190,body:"#d4e4f5",lid:"#3d47d8"},
+  tote  :{label:"Big red tote",   w:150,h:90,d:190,body:"#2b2b2e",lid:"#cc2b22"},
+  box   :{label:"Cardboard box",  w:100,h:80,d:110,body:"#c9a46c",lid:"#d9b97f"}
+};
+const SHELF_NAMES=["Top shelf","2nd shelf","3rd shelf","Bottom shelf"];
+
+function sample(){
+  const bins={};let n=0;
+  const mk=(name,type,items=[])=>{const id="b"+(++n);bins[id]={id,name,type,items,photo:null};return id};
+  const u1=[
+    [ [mk("Headlight Covers","small"),mk("E-Type 420 Universal","small")],
+      [mk("Original A/C Parts","small"),mk("Heating & Vacuum","small")],
+      [mk("A/C Supplies (box)","box")],[mk("Limited Quantities (box)","box")],
+      [mk("Toyota box","box")],[mk("New Brake Box","box")] ],
+    [ [mk("New Caliper Pistons & Half Seals","medium"),mk("Rear Brake Hardware","medium"),mk("Front Brake 420 Caliper Cores & Backplates","medium")],
+      [mk("Steering – Pump & Column","medium"),
+       mk("Exhaust, Wipers, Clutch Slave","medium",["Clutch slave cylinder – new, boxed (C29801)","Clutch slave cylinders – old (2)","Wiper arms & blades","Bushings (bagged)","Exhaust mounting hardware"])],
+      [mk("Fuel Tank & Pump","medium"),mk("E-Type? Seals","medium")],
+      [mk("Electrical Components","medium"),mk("SU HD8","medium")],
+      [mk("Instrument & Gauges","small")],[mk("Bulbs & Fuses","small")] ],
+    [ [mk("Battery Stuff","hefty"),mk("Engine Internal","hefty"),mk("Air Intake & Engine External","hefty")],
+      [mk("Electrical Ignition","medium"),mk("Ignition","medium")],
+      [mk("Pistons .020–.060 & Cam/Crank","small"),mk("Clutch & Flywheel","small")] ],
+    [ [mk("Red tote (not labeled)","tote")],[mk("Red tote (not labeled) 2","tote")] ]
+  ];
+  return {
+    units:[
+      {name:"Unit 1",shelves:u1.map((stacks,i)=>({name:SHELF_NAMES[i],stacks}))},
+      {name:"Unit 2",shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))}
+    ],
+    bins, sampleData:true, lastBackup:null
+  };
+}
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.units&&s.bins?s:null}catch(e){return null}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast("Storage is full. Save a backup and remove a few photos.")}}
+function blank(){return{units:[1,2].map(i=>({name:"Unit "+i,shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))})),bins:{},sampleData:false,lastBackup:null}}
+const DEMO=/[?&]demo=1/.test(location.search);
+let state=load()||(DEMO?sample():blank());
+
+/* ============================================================
+   HELPERS
+   ============================================================ */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const ord=n=>{const s=["th","st","nd","rd"],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0])};
+const uid=()=>"b"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+function where(id){
+  for(let ui=0;ui<state.units.length;ui++)for(let si=0;si<state.units[ui].shelves.length;si++){
+    const stacks=state.units[ui].shelves[si].stacks;
+    for(let pi=0;pi<stacks.length;pi++){const bi=stacks[pi].indexOf(id);if(bi>=0)return{ui,si,pi,bi,n:stacks[pi].length}}
+  }
+  return null;
+}
+function locText(id){
+  const w=where(id);if(!w)return"Not on a shelf yet";
+  const u=state.units[w.ui],sh=u.shelves[w.si];
+  let s=`${u.name} · ${sh.name} · ${ord(w.pi+1)} spot from the left`;
+  if(w.n>1){const ft=w.n-1-w.bi;
+    s+= ft===0?` · on top of a stack of ${w.n}` : w.bi===0?` · at the bottom of a stack of ${w.n}` : ` · ${ord(ft+1)} from the top of a stack of ${w.n}`}
+  return s;
+}
+function removeFromShelves(S,id){
+  S.units.forEach(u=>u.shelves.forEach(sh=>{sh.stacks.forEach(st=>{const i=st.indexOf(id);if(i>=0)st.splice(i,1)});sh.stacks=sh.stacks.filter(st=>st.length)}));
+}
+let toastTimer;
+function toast(msg,undo){
+  const t=$("#toast");t.innerHTML=`<span>${esc(msg)}</span>`+(undo?`<button id="undo">Undo</button>`:"");
+  t.style.display="flex";clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.style.display="none",undo?6000:3000);
+  if(undo)$("#undo").onclick=()=>{undo();t.style.display="none"};
+}
+
+/* ============================================================
+   3D SCENE (pure CSS 3D — no libraries, works offline)
+   ============================================================ */
+/* Scale: 1 foot = 100 px.  Each unit is 6 ft wide (600) x 2 ft deep (200). */
+const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=60,MARG=12,BGAP=6;
+const world=$("#world"),stage=$("#stage");
+let L={},UNITS=[],TOTAL=1000;
+const binEls=new Map();
+
+function makeBox(w,h,d,cx,cy,cz,c,opt={}){
+  const el=document.createElement("div");el.className="box "+(opt.cls||"");
+  el.style.cssText=`width:${w}px;height:${h}px;left:${-w/2}px;top:${-h/2}px;transform:translate3d(${cx}px,${cy}px,${cz}px)`;
+  const band=opt.band?`linear-gradient(${c.lid} 0,${c.lid} 11px,${c.body} 11px)`:c.body;
+  const f=(cls,wd,ht,tf,bg)=>{const x=document.createElement("div");x.className="face "+cls;
+    x.style.cssText=`width:${wd}px;height:${ht}px;left:${(w-wd)/2}px;top:${(h-ht)/2}px;transform:${tf};background:${bg}`;el.appendChild(x);return x};
+  const front=f("front",w,h,`translateZ(${d/2}px)`,band);
+  f("back",w,h,`rotateY(180deg) translateZ(${d/2}px)`,band);
+  f("side",d,h,`rotateY(-90deg) translateZ(${w/2}px)`,band);
+  f("side",d,h,`rotateY(90deg) translateZ(${w/2}px)`,band);
+  f("top",w,d,`rotateX(90deg) translateZ(${h/2}px)`,c.lid);
+  f("bottom",w,d,`rotateX(-90deg) translateZ(${h/2}px)`,c.body);
+  el._front=front;return el;
+}
+function fitTape(t){const sp=t.firstChild;let fs=15;sp.style.fontSize=fs+"px";
+  while(fs>4&&(sp.offsetHeight>t.clientHeight||sp.scrollWidth>t.clientWidth)){fs-=.5;sp.style.fontSize=fs+"px"}}
+function stackW(st){return Math.max(...st.map(id=>TYPES[state.bins[id].type].w))}
+function shelfW(sh){return sh.stacks.reduce((a,st)=>a+stackW(st)+BGAP,0)}
+
+let ZMID=0,DEPTH=UD;
+function layout(){
+  L={};UNITS=[];
+  const W=Math.max(UNIT_W,Math.max(0,...state.units.flatMap(u=>u.shelves.map(shelfW)))+2*MARG);
+  TOTAL=W;const x0=-W/2;
+  const n=state.units.length;DEPTH=n*UD+(n-1)*UGAP;ZMID=-(DEPTH-UD)/2;
+  state.units.forEach((u,ui)=>{
+    const z=-ui*(UD+UGAP);UNITS.push({x:0,w:W,z});
+    u.shelves.forEach((sh,k)=>{
+      let cur=x0+MARG;
+      sh.stacks.forEach(st=>{
+        const sw=stackW(st);let bottom=(k+1)*SP-PL/2;
+        st.forEach(id=>{const t=TYPES[state.bins[id].type];
+          L[id]={cx:cur+sw/2,cy:bottom-t.h/2,cz:z+UD/2-6-t.d/2,w:t.w,h:t.h,d:t.d,ui};bottom-=t.h});
+        cur+=sw+BGAP;
+      });
+    });
+  });
+}
+
+let staticLayer=document.createElement("div");staticLayer.className="static box";staticLayer.style.cssText="left:0;top:0;width:0;height:0";
+world.appendChild(staticLayer);
+
+function renderScene(){
+  layout();
+  /* static frame */
+  staticLayer.innerHTML="";
+  const steel={body:"#2a2e35",lid:"#3b414b"},plank={body:"#23262c",lid:"#3d434d"};
+  const FH=4*SP+PL/2;
+  const fl=document.createElement("div");fl.className="floor";
+  fl.style.cssText=`width:${TOTAL+400}px;height:${DEPTH+360}px;left:${-(TOTAL+400)/2}px;top:${-(DEPTH+360)/2}px;transform:translate3d(0,${FH+1}px,${ZMID}px) rotateX(90deg)`;
+  staticLayer.appendChild(fl);
+  state.units.forEach((u,ui)=>{
+    const {x,w,z}=UNITS[ui];
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>staticLayer.appendChild(makeBox(8,FH,8,x+sx*(w/2-4),FH/2,z+sz*(UD/2-4),steel)));
+    for(let k=0;k<4;k++)staticLayer.appendChild(makeBox(w,PL,UD,x,(k+1)*SP,z,plank));
+    const sign=document.createElement("div");sign.className="sign";sign.textContent=u.name;
+    sign.style.cssText=`left:0;top:0;transform:translate3d(${x}px,${-44-ui*62}px,${z+UD/2}px) translate(-50%,-50%)`;staticLayer.appendChild(sign);
+    if(ui===0)u.shelves.forEach((sh,k)=>{const lab=document.createElement("div");lab.className="shelflabel";lab.textContent=sh.name;
+      lab.style.cssText=`left:0;top:0;transform:translate3d(${x-w/2-16}px,${k*SP+SP*.55}px,${z+UD/2}px) translate(-100%,-50%)`;staticLayer.appendChild(lab)});
+  });
+  /* bins */
+  for(const [id,el] of binEls){if(!state.bins[id]||!L[id]||el._type!==state.bins[id].type||el._name!==state.bins[id].name){el.remove();binEls.delete(id)}}
+  for(const id in state.bins){
+    const L1=L[id];if(!L1)continue;
+    let el=binEls.get(id);
+    if(!el){const b=state.bins[id],t=TYPES[b.type];
+      el=makeBox(t.w,t.h,t.d,L1.cx,L1.cy,L1.cz,t,{cls:"bin",band:true});
+      el.dataset.bin=id;el._type=b.type;el._name=b.name;
+      const tape=document.createElement("div");tape.className="tape";const sp=document.createElement("span");sp.textContent=b.name;tape.appendChild(sp);el._front.appendChild(tape);
+      world.appendChild(el);binEls.set(id,el);fitTape(tape)}
+    el.style.transform=`translate3d(${L1.cx}px,${L1.cy}px,${L1.cz}px)`;
+  }
+  /* bins removed from shelves but still in data */
+  for(const [id,el] of binEls)if(!L[id]){el.remove();binEls.delete(id)}
+  refreshHL();
+}
+
+/* ---------- camera ---------- */
+const cam={rx:-34,ry:-40,zoom:.25,tx:0,ty:2*SP,tz:0};
+const goal={rx:-14,ry:-14,zoom:.5,tx:0,ty:2*SP,tz:0};
+const rad=d=>d*Math.PI/180;
+function applyCam(){world.style.transform=`scale(${cam.zoom}) rotateX(${cam.rx}deg) rotateY(${cam.ry}deg) translate3d(${-cam.tx}px,${-cam.ty}px,${-cam.tz}px)`}
+(function tick(){
+  let moving=false;
+  for(const k in cam){const d=goal[k]-cam[k];if(Math.abs(d)>(k==="zoom"?.0005:.02)){cam[k]+=d*.12;moving=true}else cam[k]=goal[k]}
+  if(moving||tick.first!==1){applyCam();tick.first=1}
+  requestAnimationFrame(tick);
+})();
+function snap(){for(const k in cam)cam[k]=goal[k];applyCam()}
+const vw=()=>innerWidth, vh=()=>innerHeight;
+function viewFit(ui){
+  const sheetOpen=$("#sheet").classList.contains("open");
+  const availH=vh()*(sheetOpen?.3:.62),W=UNITS[0].w;
+  goal.zoom=clamp(Math.min(vw()*.92/W,availH/(4*SP+120)),.12,1.6);
+  goal.tx=0;goal.ty=2*SP-10;goal.tz=ui==null?ZMID:UNITS[ui].z;
+  goal.ry=ui==null?-24:-12;goal.rx=-16;
+}
+function flyToBin(id){
+  const l=L[id];if(!l)return;
+  goal.tx=l.cx;goal.ty=l.cy;goal.tz=l.cz;
+  goal.zoom=clamp(vw()*.34/l.w,.7,1.3);
+  goal.ry=clamp(goal.ry,-30,30);goal.rx=-16;
+}
+/* gestures */
+const ptrs=new Map();let drag=null;
+function pan(dx,dy){
+  const z=goal.zoom,r=rad(goal.ry);
+  goal.tx=clamp(goal.tx-dx/z*Math.cos(r),-TOTAL/2-100,TOTAL/2+100);
+  goal.tz=clamp(goal.tz-dx/z*Math.sin(r),-DEPTH-100,300);
+  goal.ty=clamp(goal.ty-dy/z/Math.cos(rad(goal.rx)),-60,4*SP+60);
+}
+function stepShelf(dir){goal.ty=clamp(goal.ty+dir*SP,-60,4*SP+60)}
+stage.addEventListener("contextmenu",e=>e.preventDefault());
+stage.addEventListener("pointerdown",e=>{
+  stage.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===1)drag={moved:0,t:Date.now()};
+  document.activeElement&&document.activeElement.blur&&document.activeElement.blur();
+});
+stage.addEventListener("pointermove",e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  if(ptrs.size===1){
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;drag.moved+=Math.abs(dx)+Math.abs(dy);
+    if(e.shiftKey||e.buttons===2)pan(dx,0),goal.rx=clamp(goal.rx-dy*.25,-75,-2);
+    else{goal.ry=clamp(goal.ry+dx*.35,-85,85);pan(0,dy)}
+  }else if(ptrs.size===2){
+    const o=[...ptrs.entries()].find(([id])=>id!==e.pointerId)[1];
+    const d0=Math.hypot(p.x-o.x,p.y-o.y),d1=Math.hypot(e.clientX-o.x,e.clientY-o.y);
+    if(d0>0)goal.zoom=clamp(goal.zoom*d1/d0,.1,3.5);
+    pan((e.clientX-p.x)/2,(e.clientY-p.y)/2);drag.moved+=99;
+  }
+  p.x=e.clientX;p.y=e.clientY;snap();
+});
+function endPtr(e,cancel){
+  if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
+  if(!cancel&&ptrs.size===0&&drag&&drag.moved<10&&Date.now()-drag.t<700){
+    const el=document.elementFromPoint(e.clientX,e.clientY);const b=el&&el.closest&&el.closest("[data-bin]");
+    if(b)selectBin(b.dataset.bin);
+  }
+}
+stage.addEventListener("pointerup",e=>endPtr(e));
+stage.addEventListener("pointercancel",e=>endPtr(e,true));
+stage.addEventListener("wheel",e=>{e.preventDefault();goal.zoom=clamp(goal.zoom*Math.exp(-e.deltaY*.0012),.1,3.5)},{passive:false});
+$("#up").onclick=()=>stepShelf(-1);$("#down").onclick=()=>stepShelf(1);
+$("#zin").onclick=()=>goal.zoom=clamp(goal.zoom*1.35,.1,3.5);
+$("#zout").onclick=()=>goal.zoom=clamp(goal.zoom/1.35,.1,3.5);
+
+/* ============================================================
+   SELECTION + SEARCH
+   ============================================================ */
+let selId=null,hits=new Set(),query="";
+function refreshHL(){
+  stage.classList.toggle("searching",hits.size>0||(query&&true));
+  const su=selId&&L[selId]?L[selId].ui:0;
+  binEls.forEach((el,id)=>{el.classList.toggle("hl",hits.has(id)||id===selId);
+    el.classList.toggle("ghost",!!selId&&L[id]&&L[id].ui<su)});
+}
+const stem=w=>w.length>3&&w.endsWith("s")?w.slice(0,-1):w;
+const norm=s=>s.toLowerCase().replace(/[^a-z0-9./ ]+/g," ").split(/\s+/).filter(Boolean).map(stem);
+function runSearch(q){
+  query=q.trim();const out=[];hits=new Set();
+  if(query){
+    const toks=norm(query);
+    const has=(words,t)=>words.some(w=>w.includes(t));
+    for(const id in state.bins){
+      const b=state.bins[id],bw=norm(b.name);
+      if(toks.every(t=>has(bw,t)))out.push({id,title:b.name,whole:true});
+      b.items.forEach(it=>{const iw=norm(it);
+        if(toks.every(t=>has(iw,t)||has(bw,t)))out.push({id,title:it})});
+    }
+    out.slice(0,60).forEach(r=>hits.add(r.id));
+  }
+  const box=$("#results");
+  if(!query){box.style.display="none"}
+  else{
+    box.style.display="block";
+    box.innerHTML=out.length?out.slice(0,60).map((r,i)=>
+      `<button class="res" data-i="${i}"><b>${esc(r.title)}</b><small>${r.whole?"🗃 Whole bin · ":"in <span class='binname'>"+esc(state.bins[r.id].name)+"</span> · "}${esc(locText(r.id))}</small></button>`).join("")
+      :`<div class="empty">Nothing found for “${esc(query)}”. Try a shorter word.</div>`;
+    box.onclick=e=>{const b=e.target.closest(".res");if(!b)return;selectBin(out[+b.dataset.i].id,true)};
+  }
+  $("#clear").style.display=query?"block":"none";
+  stage.classList.toggle("searching",!!query);
+  refreshHL();
+}
+$("#search").addEventListener("input",e=>runSearch(e.target.value));
+$("#search").addEventListener("keydown",e=>{if(e.key==="Enter")e.target.blur()});
+$("#clear").onclick=()=>{$("#search").value="";runSearch("");closeSheet()};
+
+function selectBin(id,fromSearch){
+  selId=id;
+  if(fromSearch)$("#results").style.display="none";
+  $("#search").blur();
+  openSheet();flyToBin(id);refreshHL();
+}
+
+/* chips */
+function renderChips(){
+  $("#chips").innerHTML=`<button class="chip" data-u="all">👀 Everything</button>`+state.units.map((u,i)=>`<button class="chip" data-u="${i}">${esc(u.name)}</button>`).join("");
+}
+$("#chips").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;closeSheet();viewFit(b.dataset.u==="all"?null:+b.dataset.u)};
+
+/* ============================================================
+   BIN SHEET
+   ============================================================ */
+const sheet=$("#sheet");
+function openSheet(){renderSheet();sheet.classList.add("open");stage.classList.add("sheeted");$("#hint").style.display="none"}
+function closeSheet(){sheet.classList.remove("open");stage.classList.remove("sheeted");selId=null;refreshHL();$("#hint").style.display=""}
+function renderSheet(focusAdd){
+  const b=state.bins[selId];if(!b){closeSheet();return}
+  sheet.innerHTML=`
+  <div class="row"><h2>${esc(b.name)}</h2><button class="x" data-act="close" aria-label="Close">✕</button></div>
+  <div class="loc">📍 ${esc(locText(b.id))}</div>
+  ${b.photo?`<img class="photo" src="${b.photo}" alt="Photo of bin contents"><button class="btn block" data-act="photo">📷 Replace photo</button>`
+           :`<button class="btn block" data-act="photo">📷 Add a photo of what's inside</button>`}
+  <input type="file" id="photoin" accept="image/*" hidden>
+  <h3>Parts in this bin (${b.items.length})</h3>
+  <ul class="items">${b.items.map((it,i)=>`<li><input class="itemin" data-i="${i}" value="${esc(it)}"><button class="del" data-act="del" data-i="${i}" aria-label="Remove">✕</button></li>`).join("")}</ul>
+  <div class="addrow"><input id="addin" placeholder="Type a part, then tap Add" autocomplete="off"><button class="btn main" data-act="add">Add</button></div>
+  <p style="margin:6px 2px 0;color:#566;font-size:15px">Tip: you can type several, separated by commas.</p>
+  <div class="btns">
+    <button class="btn gold full" data-act="move">📦 Move this bin to a new spot</button>
+    <button class="btn" data-act="edit">✏️ Rename / type</button>
+    <button class="btn warn" data-act="delbin">🗑 Delete bin</button>
+  </div>`;
+  if(focusAdd)$("#addin").focus();
+}
+function addItems(){
+  const inp=$("#addin"),b=state.bins[selId];if(!inp||!b)return;
+  const parts=inp.value.split(/[\n,;]+/).map(s=>s.trim()).filter(Boolean);
+  if(!parts.length)return;
+  b.items.push(...parts);save();renderSheet(true);runSearch($("#search").value);
+}
+sheet.addEventListener("click",e=>{
+  const bt=e.target.closest("[data-act]");if(!bt)return;
+  const b=state.bins[selId],a=bt.dataset.act;
+  if(a==="close")closeSheet();
+  else if(a==="add")addItems();
+  else if(a==="del"){const i=+bt.dataset.i,[gone]=b.items.splice(i,1);save();renderSheet();runSearch($("#search").value);
+    toast(`Removed “${gone}”`,()=>{b.items.splice(i,0,gone);save();renderSheet();runSearch($("#search").value)})}
+  else if(a==="photo")$("#photoin").click();
+  else if(a==="move")pickSpot(selId,()=>{renderScene();renderSheet();flyToBin(selId);toast("Moved ✔")});
+  else if(a==="edit")binForm(b,()=>{renderScene();renderSheet();renderChips();});
+  else if(a==="delbin"){if(confirm(`Delete the bin “${b.name}” and everything listed in it?`)){
+      const id=b.id;removeFromShelves(state,id);delete state.bins[id];save();closeSheet();renderScene();runSearch($("#search").value);viewFit(null);toast("Bin deleted")}}
+});
+sheet.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="addin"){e.preventDefault();addItems()}});
+sheet.addEventListener("change",async e=>{
+  const b=state.bins[selId];
+  if(e.target.classList.contains("itemin")){
+    const i=+e.target.dataset.i,v=e.target.value.trim();
+    if(v)b.items[i]=v;else b.items.splice(i,1);
+    save();renderSheet();runSearch($("#search").value);
+  }else if(e.target.id==="photoin"&&e.target.files[0]){
+    b.photo=await shrink(e.target.files[0]);save();renderSheet();
+  }
+});
+function shrink(file,max=640){return new Promise(res=>{const img=new Image();img.onload=()=>{
+  const s=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement("canvas");
+  c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  res(c.toDataURL("image/jpeg",.65))};img.src=URL.createObjectURL(file)})}
+
+/* ============================================================
+   MODALS
+   ============================================================ */
+const modal=$("#modal"),card=$("#card");
+function openModal(html){card.innerHTML=html;modal.classList.add("open");card.scrollTop=0}
+function closeModal(){modal.classList.remove("open");card.innerHTML=""}
+modal.addEventListener("click",e=>{if(e.target===modal)closeModal()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeModal()}});
+
+/* new / edit bin */
+function binForm(bin,done){
+  const isNew=!bin;let type=bin?bin.type:"medium";
+  openModal(`<h2>${isNew?"New bin":"Edit bin"}</h2>
+    <p>Name it like the blue-tape label on the bin.</p>
+    <input class="field" id="fName" placeholder="e.g. Rear Brake Hardware" value="${bin?esc(bin.name):""}">
+    <p style="margin-top:0">What kind of container is it?</p>
+    <div class="types">${Object.entries(TYPES).map(([k,t])=>`<button class="type ${k===type?"sel":""}" data-t="${k}"><span class="sw" style="background:linear-gradient(${t.lid} 0 30%,${t.body} 30%)"></span>${t.label}</button>`).join("")}</div>
+    <button class="btn main block" id="fSave">${isNew?"Next: choose where it goes →":"Save"}</button>
+    <button class="btn block" id="fCancel">Cancel</button>`);
+  card.querySelector(".types").onclick=e=>{const b=e.target.closest(".type");if(!b)return;type=b.dataset.t;card.querySelectorAll(".type").forEach(x=>x.classList.toggle("sel",x===b))};
+  $("#fCancel").onclick=closeModal;
+  $("#fSave").onclick=()=>{
+    const name=$("#fName").value.trim();if(!name){$("#fName").focus();return}
+    if(isNew){const id=uid();state.bins[id]={id,name,type,items:[],photo:null};save();
+      pickSpot(id,()=>{renderScene();selectBin(id)},true)}
+    else{bin.name=name;bin.type=type;save();closeModal();done&&done()}
+  };
+  setTimeout(()=>$("#fName").focus(),50);
+}
+$("#bNew").onclick=()=>{closeSheet();binForm(null)};
+
+/* where does it go? — flat picker */
+function pickSpot(id,done,isNew){
+  const S=JSON.parse(JSON.stringify(state));removeFromShelves(S,id);
+  const b=state.bins[id];
+  let html=`<h2>Where does “${esc(b.name)}” go?</h2>
+    <p>Tap a <b>＋</b> to give it its own spot on the shelf, or tap a <b>stack</b> to put it on top.</p>`;
+  S.units.forEach((u,ui)=>{
+    html+=`<h3 style="margin:16px 0 0">${esc(u.name)}</h3>`;
+    u.shelves.forEach((sh,si)=>{
+      html+=`<div class="shelfrow">${esc(sh.name)}</div><div class="lane">`;
+      sh.stacks.forEach((st,pi)=>{
+        html+=`<button class="spot" data-m="new" data-u="${ui}" data-s="${si}" data-p="${pi}">＋</button>`;
+        html+=`<button class="stackcard" data-m="top" data-u="${ui}" data-s="${si}" data-p="${pi}">`+
+          [...st].reverse().map(bid=>{const t=TYPES[S.bins[bid].type];return `<div class="mini" style="background:${t.body};border-left:6px solid ${t.lid}">${esc(S.bins[bid].name)}</div>`}).join("")+
+          `<div class="ontop">⬆ put on top</div></button>`;
+      });
+      html+=`<button class="spot" data-m="new" data-u="${ui}" data-s="${si}" data-p="${sh.stacks.length}">＋</button></div>`;
+    });
+  });
+  html+=`<button class="btn block" id="pCancel">${isNew?"Skip for now (I'll place it later)":"Cancel"}</button>`;
+  openModal(html);
+  $("#pCancel").onclick=()=>{closeModal();if(isNew){renderScene();toast("Saved. Place it later from “All bins”.")}};
+  card.onclick=e=>{
+    const t=e.target.closest("[data-m]");if(!t)return;
+    removeFromShelves(state,id);
+    const sh=state.units[+t.dataset.u].shelves[+t.dataset.s],p=+t.dataset.p;
+    if(t.dataset.m==="new")sh.stacks.splice(p,0,[id]);else sh.stacks[p].push(id);
+    state.sampleData=state.sampleData;save();closeModal();card.onclick=null;done&&done();
+  };
+}
+
+/* all bins */
+$("#bAll").onclick=()=>{
+  closeSheet();
+  const ids=Object.keys(state.bins).sort((a,b)=>state.bins[a].name.localeCompare(state.bins[b].name));
+  openModal(`<h2>All bins (${ids.length})</h2><p>Tap one to see where it is.</p>`+
+    (ids.map(id=>{const b=state.bins[id];return `<button class="binrow" data-id="${id}"><b>${esc(b.name)}</b><small>${esc(locText(id))} · ${b.items.length} part${b.items.length===1?"":"s"}</small></button>`}).join("")||"<p>No bins yet. Tap “New bin” to add one.</p>")+
+    `<button class="btn main block" id="allNew">➕ New bin</button><button class="btn block" id="allClose">Close</button>`);
+  card.onclick=e=>{const r=e.target.closest(".binrow");if(r){closeModal();card.onclick=null;
+      const id=r.dataset.id;if(where(id))selectBin(id);else{selId=id;openSheet();toast("This bin isn't on a shelf yet. Tap “Move this bin”.")}}};
+  $("#allNew").onclick=()=>{card.onclick=null;binForm(null)};$("#allClose").onclick=()=>{card.onclick=null;closeModal()};
+};
+
+/* backup / settings */
+$("#bBackup").onclick=()=>{
+  closeSheet();
+  openModal(`<h2>Backup &amp; settings</h2>
+    <p>Everything is saved on this phone. Save a backup file once in a while so nothing is ever lost.<br><small>Last backup: <b>${state.lastBackup?new Date(state.lastBackup).toLocaleDateString():"never"}</b></small></p>
+    <button class="btn main block" id="sBackup">💾 Save a backup file</button>
+    <button class="btn block" id="sRestore">📂 Restore from a backup file</button>
+    <button class="btn block" id="sImport">📝 Import a list of bins &amp; parts</button>
+    <button class="btn block" id="sUnits">✏️ Rename the shelf units</button>
+    ${state.sampleData?`<button class="btn warn block" id="sFresh">🧹 Remove the sample bins and start fresh</button>`:""}
+    <input type="file" id="restoreIn" accept=".json,application/json" hidden>
+    <button class="btn block" id="sClose" style="margin-top:18px">Close</button>`);
+  $("#sClose").onclick=closeModal;
+  $("#sBackup").onclick=()=>{
+    state.lastBackup=Date.now();save();
+    const blob=new Blob([JSON.stringify(state)],{type:"application/json"}),a=document.createElement("a");
+    a.href=URL.createObjectURL(blob);a.download=`garage-parts-backup-${new Date().toISOString().slice(0,10)}.json`;a.click();closeModal();toast("Backup saved ✔");
+  };
+  $("#sRestore").onclick=()=>$("#restoreIn").click();
+  $("#restoreIn").onchange=async e=>{
+    const f=e.target.files[0];if(!f)return;
+    try{const d=JSON.parse(await f.text());if(!d.units||!d.bins)throw 0;
+      if(!confirm("Replace everything on this phone with the backup?"))return;
+      state=d;save();closeModal();renderChips();renderScene();runSearch("");viewFit(null);toast("Backup restored ✔")}
+    catch(_){alert("That doesn't look like a backup file from this app.")}
+  };
+  $("#sImport").onclick=importForm;
+  $("#sUnits").onclick=()=>{
+    openModal(`<h2>Rename the shelf units</h2>`+state.units.map((u,i)=>`<input class="field" data-i="${i}" value="${esc(u.name)}">`).join("")+
+      `<button class="btn main block" id="uSave">Save</button>`);
+    $("#uSave").onclick=()=>{card.querySelectorAll(".field").forEach(f=>{state.units[+f.dataset.i].name=f.value.trim()||state.units[+f.dataset.i].name});save();closeModal();renderChips();renderScene()};
+  };
+  const fr=$("#sFresh");if(fr)fr.onclick=()=>{
+    if(!confirm("Remove ALL the sample bins? Your shelf units stay, but empty."))return;
+    state.units.forEach(u=>u.shelves.forEach(s=>s.stacks=[]));state.bins={};state.sampleData=false;save();closeModal();renderScene();runSearch("");viewFit(null);toast("Fresh start ✔")};
+};
+function importForm(){
+  openModal(`<h2>Import a list</h2>
+    <p>One bin per line, like:<br><b>Rear Brakes: brake pads, handbrake cable, springs</b><br>The bins show up in “All bins” so you can place them on a shelf.</p>
+    <textarea class="field" id="impText" placeholder="Bin name: part, part, part"></textarea>
+    <button class="btn main block" id="impGo">Import</button><button class="btn block" id="impNo">Cancel</button>`);
+  $("#impNo").onclick=closeModal;
+  $("#impGo").onclick=()=>{
+    let nb=0,ni=0;
+    $("#impText").value.split("\n").map(s=>s.trim()).filter(Boolean).forEach(line=>{
+      const k=line.indexOf(":");const name=(k>0?line.slice(0,k):line).trim();
+      const items=k>0?line.slice(k+1).split(/[,;]+/).map(s=>s.trim()).filter(Boolean):[];
+      let b=Object.values(state.bins).find(x=>x.name.toLowerCase()===name.toLowerCase());
+      if(!b){const id=uid();b=state.bins[id]={id,name,type:"medium",items:[],photo:null};nb++}
+      b.items.push(...items);ni+=items.length;
+    });
+    save();closeModal();renderScene();toast(`Imported ${nb} new bin${nb===1?"":"s"}, ${ni} part${ni===1?"":"s"}`);
+  };
+}
+
+/* ============================================================
+   START
+   ============================================================ */
+renderChips();renderScene();
+(function start(){
+  viewFit(vw()<700?0:null);applyCam();
+  if(!localStorage.getItem("garageParts.welcomed")){
+    openModal(`<h2>Welcome 👋</h2>
+      <p style="font-size:20px">This is your garage shelf, in 3D.</p>
+      <p style="font-size:19px">🔍 <b>Type a part</b> at the top and its bin lights up.<br>👆 <b>Tap a bin</b> to open it and see what's inside.<br>↔️ <b>Drag</b> to spin the shelf, <b>pinch</b> (or the ＋ − buttons) to zoom.<br>📦 <b>Move this bin</b> inside any bin to put it somewhere else.</p>
+      ${state.sampleData?'<p style="font-size:15px">The bins you see right now are <b>sample bins</b>, just to try it out.</p>':'<p style="font-size:19px">The shelves are empty. Tap <b>➕ New bin</b> to add your first one.</p>'}
+      <button class="btn main block" id="wOk">Let's go</button>`);
+    $("#wOk").onclick=()=>{localStorage.setItem("garageParts.welcomed","1");closeModal()};
+  }
+})();
+addEventListener("resize",()=>{if(!sheet.classList.contains("open"))viewFit(null)});
+</script>
+</body>
+</html>
