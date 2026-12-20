@@ -33,6 +33,9 @@ button{font:inherit;cursor:pointer}
 .shelflabel{position:absolute;color:#cfe0f5;font:700 24px/1 system-ui,sans-serif;white-space:nowrap;pointer-events:none;opacity:.85}
 .floor{position:absolute;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%)}
 /* ---------- top bar ---------- */
+#demobar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#ffd84d;color:#222;border-radius:12px;padding:6px 8px 6px 14px;margin-bottom:8px;font-size:16px}
+#demobar[hidden]{display:none}
+#demobar button{background:#222;color:#fff;border:0;border-radius:9px;padding:9px 14px;font-size:16px;font-weight:700}
 #top{position:fixed;top:0;left:0;right:0;z-index:20;padding:10px 12px 22px;padding-top:max(10px,env(safe-area-inset-top));background:linear-gradient(rgba(10,16,24,.9),rgba(10,16,24,0))}
 #searchwrap{position:relative}
 #search{width:100%;font:600 22px system-ui;padding:15px 50px 15px 52px;border-radius:18px;border:3px solid transparent;outline:none;background:#fff;color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.35)}
@@ -109,6 +112,7 @@ textarea.field{min-height:150px;font-size:17px}
 <div id="stage"><div id="world"></div></div>
 
 <div id="top">
+  <div id="demobar" hidden><span>👀 <b>Demo</b>: sample bins only</span><button id="demoExit">Exit demo</button></div>
   <div id="searchwrap">
     <span id="magn">🔍</span>
     <input id="search" type="search" placeholder="What are you looking for?" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
@@ -138,7 +142,8 @@ textarea.field{min-height:150px;font-size:17px}
    units: [{name, shelves:[{name, stacks:[[binId,...bottom→top]]}]}]
    bins : {id:{id,name,type,items:[text],photo}}
    ============================================================ */
-const KEY=/[?&]demo=1/.test(location.search)?"garageParts.demo":"garageParts.v1";   // ?demo=1 uses separate storage so samples never mix with real data
+const DEMO=/[?&]demo=1/.test(location.search)||localStorage.getItem("garageParts.mode")==="demo";
+const KEY=DEMO?"garageParts.demo":"garageParts.v1";   // ?demo=1 uses separate storage so samples never mix with real data
 const TYPES={   // w = across the shelf, h = height, d = front-to-back (px; 100px = 1 ft)
   small :{label:"Small grey bin", w:80, h:44,d:110,body:"#cfdde8",lid:"#6e7681"},
   medium:{label:"Medium grey bin",w:92, h:56,d:190,body:"#cfdde8",lid:"#6e7681"},
@@ -177,8 +182,9 @@ function sample(){
 }
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.units&&s.bins?s:null}catch(e){return null}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast("Storage is full. Save a backup and remove a few photos.")}}
+function enterDemo(){localStorage.removeItem("garageParts.welcomedDemo");localStorage.removeItem("garageParts.demo");localStorage.setItem("garageParts.mode","demo");location.href=location.pathname}
+function exitDemo(){localStorage.removeItem("garageParts.mode");location.href=location.pathname}
 function blank(){return{units:[1,2].map(i=>({name:"Unit "+i,shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))})),bins:{},sampleData:false,lastBackup:null}}
-const DEMO=/[?&]demo=1/.test(location.search);
 let state=load()||(DEMO?sample():blank());
 
 /* ============================================================
@@ -567,7 +573,9 @@ $("#bBackup").onclick=()=>{
     <button class="btn block" id="sRestore">📂 Restore from a backup file</button>
     <button class="btn block" id="sImport">📝 Import a list of bins &amp; parts</button>
     <button class="btn block" id="sUnits">✏️ Rename the shelf units</button>
-    ${state.sampleData?`<button class="btn warn block" id="sFresh">🧹 Remove the sample bins and start fresh</button>`:""}
+    ${DEMO?`<button class="btn main block" id="sExitDemo">⬅️ Leave the demo, back to my inventory</button>`
+      :state.sampleData?`<button class="btn warn block" id="sFresh">🧹 Remove the sample bins and start fresh</button>`
+      :`<button class="btn block" id="sDemo">👀 Try the demo (sample bins)</button>`}
     <input type="file" id="restoreIn" accept=".json,application/json" hidden>
     <button class="btn block" id="sClose" style="margin-top:18px">Close</button>`);
   $("#sClose").onclick=closeModal;
@@ -590,6 +598,8 @@ $("#bBackup").onclick=()=>{
       `<button class="btn main block" id="uSave">Save</button>`);
     $("#uSave").onclick=()=>{card.querySelectorAll(".field").forEach(f=>{state.units[+f.dataset.i].name=f.value.trim()||state.units[+f.dataset.i].name});save();closeModal();renderChips();renderScene()};
   };
+  const dx=$("#sExitDemo");if(dx)dx.onclick=exitDemo;
+  const dm=$("#sDemo");if(dm)dm.onclick=()=>{if(confirm("Open the demo with sample bins? Your own inventory is kept safe and waiting for you."))enterDemo()};
   const fr=$("#sFresh");if(fr)fr.onclick=()=>{
     if(!confirm("Remove ALL the sample bins? Your shelf units stay, but empty."))return;
     state.units.forEach(u=>u.shelves.forEach(s=>s.stacks=[]));state.bins={};state.sampleData=false;save();closeModal();renderScene();runSearch("");viewFit(null);toast("Fresh start ✔")};
@@ -617,15 +627,19 @@ function importForm(){
    START
    ============================================================ */
 renderChips();renderScene();
+if(DEMO){$("#demobar").hidden=false;$("#demoExit").onclick=exitDemo}
 (function start(){
   viewFit(vw()<700?0:null);applyCam();
-  if(!localStorage.getItem("garageParts.welcomed")){
+  const WKEY=DEMO?"garageParts.welcomedDemo":"garageParts.welcomed";
+  if(!localStorage.getItem(WKEY)){
     openModal(`<h2>Welcome 👋</h2>
       <p style="font-size:20px">This is your garage shelf, in 3D.</p>
       <p style="font-size:19px">🔍 <b>Type a part</b> at the top and its bin lights up.<br>👆 <b>Tap a bin</b> to open it and see what's inside.<br>↔️ <b>Drag</b> to spin the shelf, <b>pinch</b> (or the ＋ − buttons) to zoom.<br>📦 <b>Move this bin</b> inside any bin to put it somewhere else.</p>
       ${state.sampleData?'<p style="font-size:15px">The bins you see right now are <b>sample bins</b>, just to try it out.</p>':'<p style="font-size:19px">The shelves are empty. Tap <b>➕ New bin</b> to add your first one.</p>'}
-      <button class="btn main block" id="wOk">Let's go</button>`);
-    $("#wOk").onclick=()=>{localStorage.setItem("garageParts.welcomed","1");closeModal()};
+      <button class="btn main block" id="wOk">Let's go</button>
+      ${DEMO?"":'<button class="btn block" id="wDemo">👀 Just look around first (demo)</button>'}`);
+    const wd=$("#wDemo");if(wd)wd.onclick=enterDemo;
+    $("#wOk").onclick=()=>{localStorage.setItem(WKEY,"1");closeModal()};
   }
 })();
 addEventListener("resize",()=>{if(!sheet.classList.contains("open"))viewFit(null)});
