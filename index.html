@@ -179,7 +179,7 @@ const TYPES={   // w = across the shelf, h = height, d = front-to-back (px; 100p
 };
 const SHELF_NAMES=["Top shelf","2nd shelf","3rd shelf","Bottom shelf"];
 /* Scale: 1 foot = 100 px.  Units 1 & 2: 6 ft wide x 2 ft deep, standing front/back.  Unit 3: 4 ft wide, turned 90° so its open front faces away from them (to the left). */
-const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=60,MARG=12,BGAP=6;
+const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=60,UFB=10,MARG=12,BGAP=6;   // UFB = tiny gap between Unit 1 and the Unit 2 behind it; UGAP = gap to Unit 3
 const UNIT_SPEC=[{len:600,rot:0},{len:600,rot:0},{len:400,rot:-90}];
 const specOf=ui=>UNIT_SPEC[ui]||UNIT_SPEC[0];
 function stackWof(S,ids){return Math.max(...ids.map(id=>TYPES[S.bins[id].type].w))}
@@ -300,13 +300,13 @@ function layout(){
   const ext=sh=>stacksOf(sh).reduce((a,st)=>Math.max(a,st.x+stackW(st)),0);
   const W=Math.max(UNIT_W,Math.max(0,...state.units.slice(0,nMain).flatMap(u=>u.shelves.map(ext)))+MARG);
   TOTAL=W;
-  const backZ=-(nMain-1)*(UD+UGAP)-UD/2;
+  const backZ=-(nMain-1)*(UD+UFB)-UD/2;
   let bx0=1e9,bx1=-1e9,bz0=1e9,bz1=-1e9;
   const pt=placing?TYPES[state.bins[placing.id].type]:null;
   state.units.forEach((u,ui)=>{
     const main=ui<nMain,rot=main?0:specOf(ui).rot,len=main?W:specOf(ui).len;
     let cx,cz;
-    if(main){cx=(ui===0&&slid)?W+90:0;cz=-ui*(UD+UGAP)}
+    if(main){cx=(ui===0&&slid)?W+90:0;cz=-ui*(UD+UFB)}
     else{cx=-W/2-UGAP-UD/2;cz=backZ+len/2}        // flush with the back of Unit 2, off to its left
     UNITS.push({x:cx,z:cz,w:len,rot});
     const hx=rot?UD/2:len/2,hz=rot?len/2:UD/2;
