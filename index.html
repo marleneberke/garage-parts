@@ -34,12 +34,17 @@ button{font:inherit;cursor:pointer}
 .floor{position:absolute;pointer-events:none;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%)}
 /* ---------- tap-to-place markers ---------- */
 #slotLayer{position:absolute;left:0;top:0;width:0;height:0;transform-style:preserve-3d}
-.slot{position:absolute;left:0;top:0;width:var(--ms,56px);height:var(--ms,56px);padding:0;border:3px solid #fff;border-radius:50%;background:var(--accent);color:#1c2430;
-  font:900 calc(var(--ms,56px)*.55)/1 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;
-  box-shadow:0 0 0 3px rgba(0,0,0,.35),0 0 18px 6px rgba(255,200,61,.8);animation:slotpulse 1s ease-in-out infinite alternate}
-.slot.top{background:#7bd88f}
-.slot:hover{background:#fff}
-@keyframes slotpulse{from{box-shadow:0 0 0 3px rgba(0,0,0,.35),0 0 8px 2px rgba(255,200,61,.5)}to{box-shadow:0 0 0 3px rgba(0,0,0,.35),0 0 26px 10px rgba(255,200,61,1)}}
+.freeband,.strip,.slot{position:absolute;left:0;top:0}
+.freeband{border:3px dashed rgba(255,200,61,.95);background:rgba(255,200,61,.16);border-radius:6px;pointer-events:none;display:flex;align-items:center;justify-content:center;
+  font:900 34px system-ui,sans-serif;color:rgba(255,200,61,.95);animation:bandpulse 1s ease-in-out infinite alternate}
+@keyframes bandpulse{from{background:rgba(255,200,61,.10)}to{background:rgba(255,200,61,.28)}}
+.strip{pointer-events:auto;cursor:pointer}
+.strip:hover{background:rgba(255,255,255,.16)}
+.slot.top{pointer-events:auto;cursor:pointer;border:3px dashed #7bd88f;background:rgba(123,216,143,.22);border-radius:6px;display:flex;align-items:center;justify-content:center;font:900 26px system-ui,sans-serif;color:#7bd88f}
+.slot.top:hover{background:rgba(123,216,143,.5)}
+.faded .face,.faded .sign,.faded .shelflabel{opacity:.1}
+.ghostbin{pointer-events:none;transition:transform .12s}
+.ghostbin .face{opacity:.6;outline:2px solid rgba(255,200,61,.95)}
 body.placing .bin{pointer-events:none}
 body.placing #bar,body.placing #hint,body.placing #searchwrap,body.placing #results{display:none}
 #placebar{position:fixed;left:0;right:0;bottom:0;z-index:25;display:none;gap:10px;align-items:center;padding:12px 14px;padding-bottom:max(14px,env(safe-area-inset-bottom));
@@ -144,7 +149,7 @@ textarea.field{min-height:150px;font-size:17px}
 <div id="zoom"><button id="up" aria-label="Up one shelf">▲</button><button id="down" aria-label="Down one shelf">▼</button><button id="zin" aria-label="Zoom in">＋</button><button id="zout" aria-label="Zoom out">－</button></div>
 <div id="hint">Drag ◀ ▶ to spin · ▲ ▼ to move up/down · Pinch to zoom</div>
 
-<div id="placebar"><div class="pt"><b id="pbName"></b><small><b style="display:inline;font-size:15px;color:#b07d00">＋</b> its own spot &nbsp;·&nbsp; <b style="display:inline;font-size:15px;color:#2a9d46">⬆</b> on top of a stack</small><button class="pb alt" id="pbList">Use a list instead</button></div><button class="pb" id="pbCancel">Cancel</button></div>
+<div id="placebar"><div class="pt"><b id="pbName"></b><small><b style="display:inline;font-size:15px;color:#b07d00">Yellow space</b> = anywhere on the shelf &nbsp;·&nbsp; <b style="display:inline;font-size:15px;color:#2a9d46">⬆ Green</b> = on top of a stack</small></div><button class="pb" id="pbCancel">Cancel</button></div>
 
 <div id="bar">
   <button class="primary" id="bNew"><span>➕</span>New bin</button>
@@ -160,7 +165,7 @@ textarea.field{min-height:150px;font-size:17px}
 "use strict";
 /* ============================================================
    DATA
-   units: [{name, shelves:[{name, stacks:[[binId,...bottom→top]]}]}]
+   units: [{name, shelves:[{name, stacks:[{x, ids:[binId,...bottom→top]}]}]}]   (x = left edge of the stack, px from the shelf's left end)
    bins : {id:{id,name,type,items:[text],photo}}
    ============================================================ */
 const DEMO=/[?&]demo=1/.test(location.search)||localStorage.getItem("garageParts.mode")==="demo";
@@ -173,6 +178,24 @@ const TYPES={   // w = across the shelf, h = height, d = front-to-back (px; 100p
   box   :{label:"Cardboard box",  w:100,h:80,d:110,body:"#c9a46c",lid:"#d9b97f"}
 };
 const SHELF_NAMES=["Top shelf","2nd shelf","3rd shelf","Bottom shelf"];
+/* Scale: 1 foot = 100 px.  Units 1 & 2: 6 ft wide x 2 ft deep, standing front/back.  Unit 3: 4 ft wide, turned 90°, left of them. */
+const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=60,MARG=12,BGAP=6;
+const UNIT_SPEC=[{len:600,rot:0},{len:600,rot:0},{len:400,rot:90}];
+const specOf=ui=>UNIT_SPEC[ui]||UNIT_SPEC[0];
+function stackWof(S,ids){return Math.max(...ids.map(id=>TYPES[S.bins[id].type].w))}
+/* bring any saved data up to date: add missing units, turn old "ordered" stacks into positioned ones */
+function normalize(S){
+  while(S.units.length<UNIT_SPEC.length)S.units.push({name:"Unit "+(S.units.length+1),shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))});
+  S.units.forEach(u=>u.shelves.forEach(sh=>{
+    let cur=MARG;
+    sh.stacks=sh.stacks.map(st=>{
+      if(Array.isArray(st)){const ids=st.filter(id=>S.bins[id]);if(!ids.length)return null;const o={x:cur,ids};cur+=stackWof(S,ids)+2;return o}
+      st.ids=(st.ids||[]).filter(id=>S.bins[id]);if(!st.ids.length)return null;cur=st.x+stackWof(S,st.ids)+BGAP;return st;
+    }).filter(Boolean);
+    sh.stacks.sort((a,b)=>a.x-b.x);
+  }));
+  return S;
+}
 
 function sample(){
   const bins={};let n=0;
@@ -205,8 +228,8 @@ function load(){try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.un
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast("Storage is full. Save a backup and remove a few photos.")}}
 function enterDemo(){localStorage.removeItem("garageParts.welcomedDemo");localStorage.removeItem("garageParts.demo");localStorage.setItem("garageParts.mode","demo");location.href=location.pathname}
 function exitDemo(){localStorage.removeItem("garageParts.mode");location.href=location.pathname}
-function blank(){return{units:[1,2].map(i=>({name:"Unit "+i,shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))})),bins:{},sampleData:false,lastBackup:null}}
-let state=load()||(DEMO?sample():blank());
+function blank(){return{units:[1,2,3].map(i=>({name:"Unit "+i,shelves:SHELF_NAMES.map(name=>({name,stacks:[]}))})),bins:{},sampleData:false,lastBackup:null}}
+let state=normalize(load()||(DEMO?sample():blank()));
 
 /* ============================================================
    HELPERS
@@ -219,7 +242,7 @@ const uid=()=>"b"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 function where(id){
   for(let ui=0;ui<state.units.length;ui++)for(let si=0;si<state.units[ui].shelves.length;si++){
     const stacks=state.units[ui].shelves[si].stacks;
-    for(let pi=0;pi<stacks.length;pi++){const bi=stacks[pi].indexOf(id);if(bi>=0)return{ui,si,pi,bi,n:stacks[pi].length}}
+    for(let pi=0;pi<stacks.length;pi++){const bi=stacks[pi].ids.indexOf(id);if(bi>=0)return{ui,si,pi,bi,n:stacks[pi].ids.length}}
   }
   return null;
 }
@@ -232,7 +255,7 @@ function locText(id){
   return s;
 }
 function removeFromShelves(S,id){
-  S.units.forEach(u=>u.shelves.forEach(sh=>{sh.stacks.forEach(st=>{const i=st.indexOf(id);if(i>=0)st.splice(i,1)});sh.stacks=sh.stacks.filter(st=>st.length)}));
+  S.units.forEach(u=>u.shelves.forEach(sh=>{sh.stacks.forEach(st=>{const i=st.ids.indexOf(id);if(i>=0)st.ids.splice(i,1)});sh.stacks=sh.stacks.filter(st=>st.ids.length)}));
 }
 let toastTimer;
 function toast(msg,undo){
@@ -244,18 +267,17 @@ function toast(msg,undo){
 /* ============================================================
    3D SCENE (pure CSS 3D — no libraries, works offline)
    ============================================================ */
-/* Scale: 1 foot = 100 px.  Each unit is 6 ft wide (600) x 2 ft deep (200). */
-const UNIT_W=600,SP=180,PL=8,UD=200,UGAP=60,MARG=12,BGAP=6;
 const world=$("#world"),stage=$("#stage");
-let L={},UNITS=[],TOTAL=1000,SLOTS=[];
+let viewUi=null;
+let L={},UNITS=[],TOTAL=1000,SLOTS=[],FREE=[],BB={x0:-300,x1:300,z0:-360,z1:100},ghostEl=null;
 let slid=false;   // true = Unit 1 is slid sideways out of the way so Unit 2 (behind it) can be reached
 let placing=null,placeUi=0;   // placing = {id,done,isNew} while the user is choosing a spot by tapping the 3D shelf
-const stacksOf=sh=>placing?sh.stacks.map(st=>st.filter(i=>i!==placing.id)).filter(st=>st.length):sh.stacks;
+const stacksOf=sh=>placing?sh.stacks.map(st=>({x:st.x,ids:st.ids.filter(i=>i!==placing.id)})).filter(st=>st.ids.length):sh.stacks;
 const binEls=new Map();
 
 function makeBox(w,h,d,cx,cy,cz,c,opt={}){
   const el=document.createElement("div");el.className="box "+(opt.cls||"");
-  el.style.cssText=`width:${w}px;height:${h}px;left:${-w/2}px;top:${-h/2}px;transform:translate3d(${cx}px,${cy}px,${cz}px)`;
+  el.style.cssText=`width:${w}px;height:${h}px;left:${-w/2}px;top:${-h/2}px;transform:translate3d(${cx}px,${cy}px,${cz}px)${opt.rot?` rotateY(${opt.rot}deg)`:""}`;
   const band=opt.band?`linear-gradient(${c.lid} 0,${c.lid} 11px,${c.body} 11px)`:c.body;
   const f=(cls,wd,ht,tf,bg)=>{const x=document.createElement("div");x.className="face "+cls;
     x.style.cssText=`width:${wd}px;height:${ht}px;left:${(w-wd)/2}px;top:${(h-ht)/2}px;transform:${tf};background:${bg}`;el.appendChild(x);return x};
@@ -269,31 +291,43 @@ function makeBox(w,h,d,cx,cy,cz,c,opt={}){
 }
 function fitTape(t){const sp=t.firstChild;let fs=15;sp.style.fontSize=fs+"px";
   while(fs>4&&(sp.offsetHeight>t.clientHeight||sp.scrollWidth>t.clientWidth)){fs-=.5;sp.style.fontSize=fs+"px"}}
-function stackW(st){return Math.max(...st.map(id=>TYPES[state.bins[id].type].w))}
-function shelfW(sh){return stacksOf(sh).reduce((a,st)=>a+stackW(st)+BGAP,0)}
+function stackW(st){return stackWof(state,st.ids)}
 
 let ZMID=0,DEPTH=UD;
 function layout(){
-  L={};UNITS=[];SLOTS=[];
-  const W=Math.max(UNIT_W,Math.max(0,...state.units.flatMap(u=>u.shelves.map(shelfW)))+2*MARG);
+  L={};UNITS=[];SLOTS=[];FREE=[];
+  const nMain=Math.min(2,state.units.length);   // units 1 & 2 stand one behind the other
+  const ext=sh=>stacksOf(sh).reduce((a,st)=>Math.max(a,st.x+stackW(st)),0);
+  const W=Math.max(UNIT_W,Math.max(0,...state.units.slice(0,nMain).flatMap(u=>u.shelves.map(ext)))+MARG);
   TOTAL=W;
-  const oxOf=ui=>ui===0&&slid?-(W+90):0;
-  const n=state.units.length;DEPTH=n*UD+(n-1)*UGAP;ZMID=-(DEPTH-UD)/2;
+  const backZ=-(nMain-1)*(UD+UGAP)-UD/2;
+  let bx0=1e9,bx1=-1e9,bz0=1e9,bz1=-1e9;
+  const pt=placing?TYPES[state.bins[placing.id].type]:null;
   state.units.forEach((u,ui)=>{
-    const z=-ui*(UD+UGAP),ox=oxOf(ui),x0=-W/2+ox;UNITS.push({x:ox,w:W,z});
+    const main=ui<nMain,rot=main?0:specOf(ui).rot,len=main?W:specOf(ui).len;
+    let cx,cz;
+    if(main){cx=(ui===0&&slid)?W+90:0;cz=-ui*(UD+UGAP)}
+    else{cx=-W/2-UGAP-UD/2;cz=backZ+len/2}        // flush with the back of Unit 2, off to its left
+    UNITS.push({x:cx,z:cz,w:len,rot});
+    const hx=rot?UD/2:len/2,hz=rot?len/2:UD/2;
+    bx0=Math.min(bx0,cx-hx);bx1=Math.max(bx1,cx+hx);bz0=Math.min(bz0,cz-hz);bz1=Math.max(bz1,cz+hz);
+    /* local spot on the shelf (u = along the shelf from its left end, v = out of its open front) -> world x/z */
+    const map=(r,lv)=>{const lu=r-len/2;return rot?{x:cx+lv,z:cz-lu}:{x:cx+lu,z:cz+lv}};
     u.shelves.forEach((sh,k)=>{
-      let cur=x0+MARG;const sts=stacksOf(sh),base=(k+1)*SP-PL/2,fz=z+UD/2-2;
+      const sts=stacksOf(sh),base=(k+1)*SP-PL/2;
       sts.forEach((st,pi)=>{
         const sw=stackW(st);let bottom=base;
-        if(placing)SLOTS.push({ui,si:k,m:"new",p:pi,x:cur-BGAP/2,y:base,z:fz});
-        st.forEach(id=>{const t=TYPES[state.bins[id].type];
-          L[id]={cx:cur+sw/2,cy:bottom-t.h/2,cz:z+UD/2-6-t.d/2,w:t.w,h:t.h,d:t.d,ui};bottom-=t.h});
-        if(placing)SLOTS.push({ui,si:k,m:"top",p:pi,x:cur+sw/2,y:bottom,z:fz});
-        cur+=sw+BGAP;
+        st.ids.forEach(id=>{const t=TYPES[state.bins[id].type],p=map(st.x+sw/2,UD/2-6-t.d/2);
+          L[id]={cx:p.x,cy:bottom-t.h/2,cz:p.z,w:t.w,h:t.h,d:t.d,ui,rot};bottom-=t.h});
+        if(placing){const p=map(st.x+sw/2,UD/2-2);SLOTS.push({ui,si:k,p:pi,x:p.x,y:bottom,z:p.z,rot,w:sw})}
       });
-      if(placing)SLOTS.push({ui,si:k,m:"new",p:sts.length,x:sts.length?cur-BGAP/2:ox,y:base,z:fz});
+      if(placing){   /* the empty stretches of this shelf where the bin would fit */
+        const addFree=(a,b)=>{if(b-a>=pt.w)FREE.push({ui,si:k,a,b,rot,y:base,map})};
+        let lb=MARG;sts.forEach(st=>{addFree(lb,st.x-BGAP);lb=st.x+stackW(st)+BGAP});addFree(lb,len-MARG);
+      }
     });
   });
+  BB={x0:bx0,x1:bx1,z0:bz0,z1:bz1};ZMID=(bz0+bz1)/2;DEPTH=bz1-bz0;
 }
 
 const unitFrames=[];
@@ -302,24 +336,26 @@ world.appendChild(staticLayer);
 
 function renderScene(){
   layout();
-  /* static frame */
+  /* static frame: each unit is its own group so it can slide aside and be turned */
   staticLayer.querySelectorAll(":scope>.floor").forEach(e=>e.remove());
   const steel={body:"#2a2e35",lid:"#3b414b"},plank={body:"#23262c",lid:"#3d434d"};
   const FH=4*SP+PL/2;
+  const fw=BB.x1-BB.x0+400,fd=BB.z1-BB.z0+360;
   const fl=document.createElement("div");fl.className="floor";
-  fl.style.cssText=`width:${TOTAL*2+400}px;height:${DEPTH+360}px;left:${-(TOTAL*2+400)/2}px;top:${-(DEPTH+360)/2}px;transform:translate3d(${slid?-(TOTAL+90)/2:0}px,${FH+1}px,${ZMID}px) rotateX(90deg)`;
+  fl.style.cssText=`width:${fw}px;height:${fd}px;left:${-fw/2}px;top:${-fd/2}px;transform:translate3d(${(BB.x0+BB.x1)/2}px,${FH+1}px,${ZMID}px) rotateX(90deg)`;
   staticLayer.appendChild(fl);
   state.units.forEach((u,ui)=>{
-    const {x:ux,w,z}=UNITS[ui],x=0;
+    const {x:ux,z:uz,w,rot}=UNITS[ui];
+    const tf=`translate3d(${ux}px,0,${uz}px) rotateY(${rot}deg)`;
     let fr=unitFrames[ui];
-    if(!fr){fr=unitFrames[ui]=document.createElement("div");fr.className="box";fr.style.cssText=`left:0;top:0;width:0;height:0;transform:translate3d(${ux}px,0,0)`;staticLayer.appendChild(fr)}
-    fr.innerHTML="";fr.style.transform=`translate3d(${ux}px,0,0)`;
-    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>fr.appendChild(makeBox(8,FH,8,x+sx*(w/2-4),FH/2,z+sz*(UD/2-4),steel)));
-    for(let k=0;k<4;k++)fr.appendChild(makeBox(w,PL,UD,x,(k+1)*SP,z,plank));
+    if(!fr){fr=unitFrames[ui]=document.createElement("div");fr.className="box";fr.style.cssText=`left:0;top:0;width:0;height:0;transform:${tf}`;staticLayer.appendChild(fr)}
+    fr.innerHTML="";fr.style.transform=tf;
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([sx,sz])=>fr.appendChild(makeBox(8,FH,8,sx*(w/2-4),FH/2,sz*(UD/2-4),steel)));
+    for(let k=0;k<4;k++)fr.appendChild(makeBox(w,PL,UD,0,(k+1)*SP,0,plank));
     const sign=document.createElement("div");sign.className="sign";sign.textContent=u.name;
-    sign.style.cssText=`left:0;top:0;transform:translate3d(${x}px,${-44-ui*62}px,${z+UD/2}px) translate(-50%,-50%)`;fr.appendChild(sign);
+    sign.style.cssText=`left:0;top:0;transform:translate3d(0,${-44-(ui<2?ui*62:0)}px,${UD/2}px) translate(-50%,-50%)`;fr.appendChild(sign);
     if(ui===(slid?1:0))u.shelves.forEach((sh,k)=>{const lab=document.createElement("div");lab.className="shelflabel";lab.textContent=sh.name;
-      lab.style.cssText=`left:0;top:0;transform:translate3d(${x-w/2-16}px,${k*SP+SP*.55}px,${z+UD/2}px) translate(-100%,-50%)`;fr.appendChild(lab)});
+      lab.style.cssText=`left:0;top:0;transform:translate3d(${-w/2-16}px,${k*SP+SP*.55}px,${UD/2}px) translate(-100%,-50%)`;fr.appendChild(lab)});
   });
   /* bins */
   for(const [id,el] of binEls){if(!state.bins[id]||!L[id]||el._type!==state.bins[id].type||el._name!==state.bins[id].name){el.remove();binEls.delete(id)}}
@@ -327,33 +363,51 @@ function renderScene(){
     const L1=L[id];if(!L1)continue;
     let el=binEls.get(id);
     if(!el){const b=state.bins[id],t=TYPES[b.type];
-      el=makeBox(t.w,t.h,t.d,L1.cx,L1.cy,L1.cz,t,{cls:"bin",band:true});
+      el=makeBox(t.w,t.h,t.d,L1.cx,L1.cy,L1.cz,t,{cls:"bin",band:true,rot:L1.rot});
       el.dataset.bin=id;el._type=b.type;el._name=b.name;
       const tape=document.createElement("div");tape.className="tape";const sp=document.createElement("span");sp.textContent=b.name;tape.appendChild(sp);el._front.appendChild(tape);
       world.appendChild(el);binEls.set(id,el);fitTape(tape)}
-    el.style.transform=`translate3d(${L1.cx}px,${L1.cy}px,${L1.cz}px)`;
+    el.style.transform=`translate3d(${L1.cx}px,${L1.cy}px,${L1.cz}px) rotateY(${L1.rot}deg)`;
   }
   /* bins removed from shelves but still in data */
   for(const [id,el] of binEls)if(!L[id]){el.remove();binEls.delete(id)}
   renderSlots();
   refreshHL();
 }
+/* ---------- tap-to-place spaces ---------- */
 const slotLayer=document.createElement("div");slotLayer.id="slotLayer";world.appendChild(slotLayer);
-function updateSlotSize(){world.style.setProperty("--ms",clamp(36/cam.zoom,30,60)+"px")}
+const STEP=16;   // the free space is cut into thin strips so you can drop the bin almost anywhere along it
 function renderSlots(){
-  slotLayer.innerHTML="";if(!placing)return;
-  SLOTS.forEach((s,i)=>{if(s.ui!==placeUi)return;
-    const el=document.createElement("button");el.className="slot "+s.m;el.dataset.slot=i;el.textContent=s.m==="top"?"⬆":"＋";
-    el.setAttribute("aria-label",s.m==="top"?"Put on top of this stack":"Put in a new spot here");
-    el.style.transform=`translate3d(${s.x}px,${s.y-6}px,${s.z}px) translate(-50%,-100%)`;slotLayer.appendChild(el)});
-  updateSlotSize();
+  slotLayer.innerHTML="";ghostEl=null;if(!placing)return;
+  const pt=TYPES[state.bins[placing.id].type],H=pt.h+8;
+  const put=(el,p,y,rot,anchor)=>{el.style.transform=`translate3d(${p.x}px,${y}px,${p.z}px) rotateY(${rot}deg) translate(-50%,-100%)`;slotLayer.appendChild(el)};
+  SLOTS.forEach((s,i)=>{if(s.ui!==placeUi)return;     /* the top of each stack */
+    const el=document.createElement("div");el.className="slot top";el.dataset.slot=i;el.textContent="⬆";
+    el.style.width=s.w+"px";el.style.height=pt.h+"px";put(el,{x:s.x,z:s.z},s.y-4,s.rot)});
+  FREE.forEach((f,fi)=>{if(f.ui!==placeUi)return;     /* empty stretches of shelf */
+    const band=document.createElement("div");band.className="freeband";band.textContent="＋";
+    band.style.width=(f.b-f.a)+"px";band.style.height=H+"px";put(band,f.map((f.a+f.b)/2,UD/2-3),f.y-2,f.rot);
+    for(let r=f.a;r<f.b-.5;r+=STEP){const e=Math.min(f.b,r+STEP),rc=(r+e)/2;
+      const st=document.createElement("div");st.className="strip";st.dataset.f=fi;st.dataset.c=rc;
+      st.style.width=(e-r)+"px";st.style.height=H+"px";put(st,f.map(rc,UD/2-1),f.y-2,f.rot)}
+  });
+  ghostEl=makeBox(pt.w,pt.h,pt.d,0,0,0,pt,{cls:"ghostbin",band:true});ghostEl.style.display="none";slotLayer.appendChild(ghostEl);
 }
+function freeCenter(f,rc){const pt=TYPES[state.bins[placing.id].type];return clamp(rc,f.a+pt.w/2,f.b-pt.w/2)}
+function aimGhost(e){
+  if(!placing||!ghostEl)return;
+  const el=document.elementFromPoint(e.clientX,e.clientY),st=el&&el.closest&&el.closest("[data-f]");
+  if(!st){ghostEl.style.display="none";return}
+  const f=FREE[+st.dataset.f],pt=TYPES[state.bins[placing.id].type],p=f.map(freeCenter(f,+st.dataset.c),UD/2-6-pt.d/2);
+  ghostEl.style.transform=`translate3d(${p.x}px,${f.y-pt.h/2}px,${p.z}px) rotateY(${f.rot}deg)`;ghostEl.style.display="";
+}
+stage.addEventListener("pointermove",aimGhost);stage.addEventListener("pointerdown",aimGhost);
 
 /* ---------- camera ---------- */
 const cam={rx:-34,ry:-40,zoom:.25,tx:0,ty:2*SP,tz:0};
 const goal={rx:-14,ry:-14,zoom:.5,tx:0,ty:2*SP,tz:0};
 const rad=d=>d*Math.PI/180;
-function applyCam(){if(placing)updateSlotSize();world.style.transform=`scale(${cam.zoom}) rotateX(${cam.rx}deg) rotateY(${cam.ry}deg) translate3d(${-cam.tx}px,${-cam.ty}px,${-cam.tz}px)`}
+function applyCam(){world.style.transform=`scale(${cam.zoom}) rotateX(${cam.rx}deg) rotateY(${cam.ry}deg) translate3d(${-cam.tx}px,${-cam.ty}px,${-cam.tz}px)`}
 (function tick(){
   let moving=false;
   for(const k in cam){const d=goal[k]-cam[k];if(Math.abs(d)>(k==="zoom"?.0005:.02)){cam[k]+=d*.12;moving=true}else cam[k]=goal[k]}
@@ -364,24 +418,25 @@ function snap(){for(const k in cam)cam[k]=goal[k];applyCam()}
 const vw=()=>innerWidth, vh=()=>innerHeight;
 function viewFit(ui){
   const sheetOpen=$("#sheet").classList.contains("open");
-  const wide=ui==null&&slid;
-  const availH=vh()*(sheetOpen?.3:.62),W=UNITS[0].w*(wide?1.9:1);
-  goal.zoom=clamp(Math.min(vw()*.92/W,availH/(4*SP+120)),.12,1.6);
-  goal.tx=ui==null?(slid?UNITS[0].x/2:0):UNITS[ui].x;goal.ty=2*SP-10;goal.tz=ui==null?ZMID:UNITS[ui].z;
-  goal.ry=ui==null?-24:-12;goal.rx=-16;
+  const availH=vh()*(sheetOpen?.3:.62);
+  const need=ui==null?(BB.x1-BB.x0)*.95:UNITS[ui].w;
+  goal.zoom=clamp(Math.min(vw()*.92/need,availH/(4*SP+120)),.12,1.6);
+  goal.tx=ui==null?(BB.x0+BB.x1)/2:UNITS[ui].x;goal.ty=2*SP-10;goal.tz=ui==null?ZMID:UNITS[ui].z;
+  goal.ry=ui==null?-24:(UNITS[ui].rot?-86:-12);goal.rx=-16;
+  viewUi=ui;refreshHL();
 }
 function flyToBin(id){
   const l=L[id];if(!l)return;
   goal.tx=l.cx;goal.ty=l.cy;goal.tz=l.cz;
   goal.zoom=clamp(vw()*.34/l.w,.7,1.3);
-  goal.ry=clamp(goal.ry,-30,30);goal.rx=-16;
+  goal.ry=l.rot?-86:clamp(goal.ry,-30,30);goal.rx=-16;
 }
 /* gestures */
 const ptrs=new Map();let drag=null;
 function pan(dx,dy){
   const z=goal.zoom,r=rad(goal.ry);
-  goal.tx=clamp(goal.tx-dx/z*Math.cos(r),-TOTAL/2-100,TOTAL/2+100);
-  goal.tz=clamp(goal.tz-dx/z*Math.sin(r),-DEPTH-100,300);
+  goal.tx=clamp(goal.tx-dx/z*Math.cos(r),BB.x0-100,BB.x1+100);
+  goal.tz=clamp(goal.tz-dx/z*Math.sin(r),BB.z0-100,BB.z1+100);
   goal.ty=clamp(goal.ty-dy/z/Math.cos(rad(goal.rx)),-60,4*SP+60);
 }
 function stepShelf(dir){goal.ty=clamp(goal.ty+dir*SP,-60,4*SP+60)}
@@ -396,7 +451,7 @@ stage.addEventListener("pointermove",e=>{
   if(ptrs.size===1){
     const dx=e.clientX-p.x,dy=e.clientY-p.y;drag.moved+=Math.abs(dx)+Math.abs(dy);
     if(e.shiftKey||e.buttons===2)pan(dx,0),goal.rx=clamp(goal.rx-dy*.25,-75,-2);
-    else{goal.ry=clamp(goal.ry+dx*.35,-85,85);pan(0,dy)}
+    else{goal.ry=clamp(goal.ry+dx*.35,-100,100);pan(0,dy)}
   }else if(ptrs.size===2){
     const o=[...ptrs.entries()].find(([id])=>id!==e.pointerId)[1];
     const d0=Math.hypot(p.x-o.x,p.y-o.y),d1=Math.hypot(e.clientX-o.x,e.clientY-o.y);
@@ -409,7 +464,10 @@ function endPtr(e,cancel){
   if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);
   if(!cancel&&ptrs.size===0&&drag&&drag.moved<10&&Date.now()-drag.t<700){
     const el=document.elementFromPoint(e.clientX,e.clientY);
-    if(placing){const sl=el&&el.closest&&el.closest("[data-slot]");if(sl)placeAt(SLOTS[+sl.dataset.slot]);return}
+    if(placing){const sl=el&&el.closest&&el.closest("[data-slot],[data-f]");
+      if(sl&&sl.dataset.f!==undefined){const f=FREE[+sl.dataset.f];placeAt({kind:"free",ui:f.ui,si:f.si,x:freeCenter(f,+sl.dataset.c)-TYPES[state.bins[placing.id].type].w/2})}
+      else if(sl){const q=SLOTS[+sl.dataset.slot];placeAt({kind:"top",ui:q.ui,si:q.si,p:q.p})}
+      return}
     const b=el&&el.closest&&el.closest("[data-bin]");
     if(b)selectBin(b.dataset.bin);
   }
@@ -427,9 +485,12 @@ $("#zout").onclick=()=>goal.zoom=clamp(goal.zoom/1.35,.1,3.5);
 let selId=null,hits=new Set(),query="";
 function refreshHL(){
   stage.classList.toggle("searching",hits.size>0||(query&&true));
-  const su=placing?placeUi:selId&&L[selId]?L[selId].ui:0;
+  /* fade whatever stands between the camera and the unit you're working on (Unit 3 faces Units 1 & 2, so they get in its way) */
+  const focus=placing?placeUi:selId&&L[selId]?L[selId].ui:(viewUi==null?-1:viewUi);
+  const blocks=ui=>focus===2?(ui===1||(ui===0&&!slid)):(focus===1&&ui===0&&!slid&&(!!selId||!!placing));
   binEls.forEach((el,id)=>{el.classList.toggle("hl",!placing&&(hits.has(id)||id===selId));
-    el.classList.toggle("ghost",!slid&&(!!selId||!!placing)&&L[id]&&L[id].ui<su)});
+    el.classList.toggle("ghost",!!L[id]&&blocks(L[id].ui))});
+  unitFrames.forEach((fr,i)=>fr.classList.toggle("faded",focus===2&&blocks(i)));
 }
 const stem=w=>w.length>3&&w.endsWith("s")?w.slice(0,-1):w;
 const norm=s=>s.toLowerCase().replace(/[^a-z0-9./ ]+/g," ").split(/\s+/).filter(Boolean).map(stem);
@@ -473,7 +534,7 @@ function selectBin(id,fromSearch){
 /* chips */
 function renderChips(){
   $("#chips").innerHTML=`<button class="chip" data-u="all">👀 Everything</button>`+state.units.map((u,i)=>`<button class="chip" data-u="${i}">${esc(u.name)}</button>`).join("")+
-    (state.units.length>1?`<button class="chip slide" data-u="slide">${slid?"➡️ Put "+esc(state.units[0].name)+" back":"⬅️ Slide "+esc(state.units[0].name)+" aside"}</button>`:"");
+    (state.units.length>1?`<button class="chip slide" data-u="slide">${slid?"⬅️ Put "+esc(state.units[0].name)+" back":"➡️ Slide "+esc(state.units[0].name)+" aside"}</button>`:"");
 }
 $("#chips").onclick=e=>{const b=e.target.closest(".chip");if(!b)return;
   if(b.dataset.u==="slide"){
@@ -578,18 +639,18 @@ function pickSpot(id,done,isNew){
   closeModal();closeSheet();
   placing={id,done,isNew};placeUi=slid?1:0;
   document.body.classList.add("placing");
-  $("#pbName").textContent=`Tap where “${state.bins[id].name}” goes`;
+  $("#pbName").textContent=`Tap a space for “${state.bins[id].name}”`;
   $("#pbCancel").textContent=isNew?"Place it later":"Cancel";
   $("#search").blur();
   renderScene();viewFit(slid?1:(vw()<700?0:null));
 }
-function endPlacing(){placing=null;SLOTS=[];document.body.classList.remove("placing");slotLayer.innerHTML=""}
+function endPlacing(){placing=null;SLOTS=[];FREE=[];ghostEl=null;document.body.classList.remove("placing");slotLayer.innerHTML=""}
 function placeAt(s){
   if(!placing||!s)return;
   const {id,done,isNew}=placing,before=JSON.stringify(state.units);
   removeFromShelves(state,id);
   const sh=state.units[s.ui].shelves[s.si];
-  if(s.m==="new")sh.stacks.splice(s.p,0,[id]);else sh.stacks[s.p].push(id);
+  if(s.kind==="free"){sh.stacks.push({x:s.x,ids:[id]});sh.stacks.sort((a,b)=>a.x-b.x)}else sh.stacks[s.p].ids.push(id);
   save();endPlacing();renderScene();done&&done();
   toast(isNew?"Placed ✔":"Moved ✔",()=>{state.units=JSON.parse(before);save();renderScene();
     if(selId&&state.bins[selId]){renderSheet();flyToBin(selId)}else if(!where(id))closeSheet()});
@@ -598,38 +659,6 @@ $("#pbCancel").onclick=()=>{
   if(!placing)return;const {id,isNew}=placing;endPlacing();renderScene();
   if(isNew){toast("Saved. Place it later from “All bins”.")}else if(state.bins[id]&&where(id))selectBin(id);
 };
-$("#pbList").onclick=()=>{if(!placing)return;const p=placing;endPlacing();renderScene();pickSpotList(p.id,p.done,p.isNew)};
-
-/* the old flat list picker (kept as a backup, via “Use a list instead”) */
-function pickSpotList(id,done,isNew){
-  const S=JSON.parse(JSON.stringify(state));removeFromShelves(S,id);
-  const b=state.bins[id];
-  let html=`<h2>Where does “${esc(b.name)}” go?</h2>
-    <p>Tap a <b>＋</b> to give it its own spot on the shelf, or tap a <b>stack</b> to put it on top.</p>`;
-  S.units.forEach((u,ui)=>{
-    html+=`<h3 style="margin:16px 0 0">${esc(u.name)}</h3>`;
-    u.shelves.forEach((sh,si)=>{
-      html+=`<div class="shelfrow">${esc(sh.name)}</div><div class="lane">`;
-      sh.stacks.forEach((st,pi)=>{
-        html+=`<button class="spot" data-m="new" data-u="${ui}" data-s="${si}" data-p="${pi}">＋</button>`;
-        html+=`<button class="stackcard" data-m="top" data-u="${ui}" data-s="${si}" data-p="${pi}">`+
-          [...st].reverse().map(bid=>{const t=TYPES[S.bins[bid].type];return `<div class="mini" style="background:${t.body};border-left:6px solid ${t.lid}">${esc(S.bins[bid].name)}</div>`}).join("")+
-          `<div class="ontop">⬆ put on top</div></button>`;
-      });
-      html+=`<button class="spot" data-m="new" data-u="${ui}" data-s="${si}" data-p="${sh.stacks.length}">＋</button></div>`;
-    });
-  });
-  html+=`<button class="btn block" id="pCancel">${isNew?"Skip for now (I'll place it later)":"Cancel"}</button>`;
-  openModal(html);
-  $("#pCancel").onclick=()=>{closeModal();if(isNew){renderScene();toast("Saved. Place it later from “All bins”.")}};
-  card.onclick=e=>{
-    const t=e.target.closest("[data-m]");if(!t)return;
-    removeFromShelves(state,id);
-    const sh=state.units[+t.dataset.u].shelves[+t.dataset.s],p=+t.dataset.p;
-    if(t.dataset.m==="new")sh.stacks.splice(p,0,[id]);else sh.stacks[p].push(id);
-    state.sampleData=state.sampleData;save();closeModal();card.onclick=null;done&&done();
-  };
-}
 
 /* all bins */
 $("#bAll").onclick=()=>{
@@ -668,7 +697,7 @@ $("#bBackup").onclick=()=>{
     const f=e.target.files[0];if(!f)return;
     try{const d=JSON.parse(await f.text());if(!d.units||!d.bins)throw 0;
       if(!confirm("Replace everything on this phone with the backup?"))return;
-      state=d;save();closeModal();renderChips();renderScene();runSearch("");viewFit(null);toast("Backup restored ✔")}
+      state=normalize(d);save();closeModal();renderChips();renderScene();runSearch("");viewFit(null);toast("Backup restored ✔")}
     catch(_){alert("That doesn't look like a backup file from this app.")}
   };
   $("#sImport").onclick=importForm;
